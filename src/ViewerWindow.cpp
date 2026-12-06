@@ -230,7 +230,10 @@ void ViewerWindow::updateSelection(TreeNode *node) {
 }
 
 void ViewerWindow::showError(const QString &message) {
-  QMessageBox::critical(this, tr("Error"), message);
+  QMessageBox box(QMessageBox::Critical, tr("Error"), message, QMessageBox::Ok,
+                  this);
+  box.setTextFormat(Qt::PlainText);
+  box.exec();
 }
 
 bool ViewerWindow::loadModelFromPath(const QString &path,
@@ -252,59 +255,47 @@ bool ViewerWindow::loadModelFromPath(const QString &path,
 }
 
 void ViewerWindow::deletePath(const QString &path) {
-  const QString cleaned = QDir::cleanPath(path);
-  if (cleaned.isEmpty()) {
-    showError(tr("Nothing to delete."));
+  QFileInfo info(path);
+  if (!Utils::canDeleteLocalPath(info)) {
+    showError(tr("Cannot delete this path: %1").arg(path));
     return;
   }
 
-  if (!QDir::isAbsolutePath(cleaned)) {
-    showError(tr("Refusing to delete a relative path: %1").arg(cleaned));
-    return;
-  }
-
-  if (cleaned == QDir::rootPath()) {
-    showError(tr("Refusing to delete the root directory."));
-    return;
-  }
-
-  QFileInfo info(cleaned);
   const bool isSymLink = info.isSymLink();
-  const bool exists = info.exists() || isSymLink;
-  if (!exists) {
-    showError(tr("Path not found: %1").arg(cleaned));
-    return;
-  }
-
+  const bool isDir = info.isDir();
+  const QString canonical = info.canonicalFilePath();
+  const QString linkTarget = info.symLinkTarget();
   QString prompt;
   if (isSymLink) {
-    prompt = tr("Delete symlink \"%1\"?").arg(cleaned);
-  } else if (info.isDir()) {
-    prompt = tr("Delete folder \"%1\" and its contents?").arg(cleaned);
+    prompt = tr("Delete symlink \"%1\"?").arg(path);
+  } else if (isDir) {
+    prompt = tr("Delete folder \"%1\" and its contents?").arg(path);
   } else {
-    prompt = tr("Delete file \"%1\"?").arg(cleaned);
+    prompt = tr("Delete file \"%1\"?").arg(path);
   }
 
-  QMessageBox::StandardButton reply = QMessageBox::warning(
-      this, tr("Delete"), prompt, QMessageBox::Yes | QMessageBox::Cancel,
-      QMessageBox::Cancel);
-
-  if (reply != QMessageBox::Yes) {
+  QMessageBox box(QMessageBox::Warning, tr("Delete"), prompt,
+                  QMessageBox::Yes | QMessageBox::Cancel, this);
+  box.setTextFormat(Qt::PlainText);
+  box.setDefaultButton(QMessageBox::Cancel);
+  if (box.exec() != QMessageBox::Yes) {
     return;
   }
 
-  bool ok = false;
-  if (isSymLink || info.isFile()) {
-    ok = QFile::remove(cleaned);
-  } else if (info.isDir()) {
-    QDir dir(cleaned);
-    ok = dir.removeRecursively();
+  info.refresh();
+  if (!Utils::canDeleteLocalPath(info) || info.isSymLink() != isSymLink ||
+      info.isDir() != isDir || info.canonicalFilePath() != canonical ||
+      info.symLinkTarget() != linkTarget) {
+    showError(tr("The path changed while awaiting confirmation: %1").arg(path));
+    return;
   }
 
+  const bool ok = isDir && !isSymLink ? QDir(canonical).removeRecursively()
+                                      : QFile::remove(path);
   if (!ok) {
-    showError(tr("Failed to delete: %1").arg(cleaned));
+    showError(tr("Failed to delete: %1").arg(path));
     return;
   }
 
-  statusBar()->showMessage(tr("Deleted: %1").arg(cleaned));
+  statusBar()->showMessage(tr("Deleted: %1").arg(path));
 }

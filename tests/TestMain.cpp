@@ -1,5 +1,7 @@
 #include <QCoreApplication>
+#include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QTemporaryDir>
 
 #include <cstring>
@@ -299,6 +301,31 @@ bool testBuildFullPath() {
       expectTrue(Utils::buildFullPath(home) == "/home", "buildFullPath(home)");
   ok &= expectTrue(Utils::buildFullPath(file) == "/home/test.txt",
                    "buildFullPath(file)");
+
+  root->name = "C:/";
+  ok &= expectTrue(Utils::buildFullPath(file) == "C:/home/test.txt",
+                   "avoid duplicate separator after a drive root");
+  root->name = "relative";
+  ok &= expectTrue(Utils::localPath(file).isEmpty(), "relative scan is display-only");
+  root->name = ":/resource";
+  ok &= expectTrue(Utils::localPath(file).isEmpty(), "Qt resources are not local files");
+
+  QTemporaryDir temp;
+  root->name = temp.path();
+  ok &= expectTrue(temp.isValid() && Utils::localPath(file) == temp.filePath("home/test.txt"),
+                   "absolute native paths are usable for local actions");
+  home->name = "..";
+  ok &= expectTrue(Utils::localPath(file).isEmpty(), "reject non-name path components");
+  home->name = "another/folder";
+  ok &= expectTrue(Utils::localPath(file).isEmpty(), "reject nested names with separators");
+
+  const QDir fsRoot = QDir::root();
+  ok &= expectTrue(!Utils::canDeleteLocalPath(QFileInfo(fsRoot.absolutePath())),
+                   "a filesystem root cannot be deleted");
+  ok &= expectTrue(!Utils::canDeleteLocalPath(QFileInfo(fsRoot.filePath("."))),
+                   "a filesystem root alias cannot be deleted");
+  ok &= expectTrue(Utils::canDeleteLocalPath(QFileInfo(temp.path())),
+                   "a regular folder can be deleted");
 
   TreeModel::deleteSubtree(root);
   return ok;

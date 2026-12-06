@@ -4,7 +4,6 @@
 #include <QContextMenuEvent>
 #include <QHash>
 #include <QDesktopServices>
-#include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
 #include <QMenu>
@@ -224,9 +223,12 @@ void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
     return;
   }
 
-  QFileInfo info(fullPath);
-  const QString revealPath =
-      info.isDir() ? info.absoluteFilePath() : info.absolutePath();
+  const QString localPath = Utils::localPath(node);
+  const QFileInfo info(localPath);
+  QString revealPath;
+  if (!localPath.isEmpty()) {
+    revealPath = info.isDir() ? localPath : info.absolutePath();
+  }
 
   QMenu menu(this);
 
@@ -235,21 +237,12 @@ void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
   QAction *copyPathAction = menu.addAction(tr("Copy Path"));
   QAction *deleteAction = menu.addAction(tr("Delete"));
 
-  openAction->setEnabled(!fullPath.isEmpty());
-  revealAction->setEnabled(!revealPath.isEmpty());
-  copyPathAction->setEnabled(!fullPath.isEmpty());
-  const QString cleanedPath = QDir::cleanPath(fullPath);
-  bool deleteEnabled = !cleanedPath.isEmpty() &&
-                       QDir::isAbsolutePath(cleanedPath) &&
-                       cleanedPath != QDir::rootPath();
-  if (deleteEnabled) {
-    QFileInfo deleteInfo(cleanedPath);
-    deleteEnabled = deleteInfo.exists() || deleteInfo.isSymLink();
-  }
-  deleteAction->setEnabled(deleteEnabled);
+  openAction->setEnabled(!localPath.isEmpty() && info.exists());
+  revealAction->setEnabled(!revealPath.isEmpty() && QFileInfo(revealPath).isDir());
+  deleteAction->setEnabled(Utils::canDeleteLocalPath(info));
 
-  connect(openAction, &QAction::triggered, this, [fullPath]() {
-    QDesktopServices::openUrl(QUrl::fromLocalFile(fullPath));
+  connect(openAction, &QAction::triggered, this, [localPath]() {
+    QDesktopServices::openUrl(QUrl::fromLocalFile(localPath));
   });
   connect(revealAction, &QAction::triggered, this, [revealPath]() {
     QDesktopServices::openUrl(QUrl::fromLocalFile(revealPath));
@@ -259,10 +252,8 @@ void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
       clipboard->setText(fullPath);
     }
   });
-  connect(deleteAction, &QAction::triggered, this, [this, cleanedPath]() {
-    if (!cleanedPath.isEmpty()) {
-      emit requestDeletePath(cleanedPath);
-    }
+  connect(deleteAction, &QAction::triggered, this, [this, localPath]() {
+    emit requestDeletePath(localPath);
   });
 
   menu.exec(globalPos);

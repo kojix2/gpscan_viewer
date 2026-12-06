@@ -1,12 +1,20 @@
 #include <QApplication>
 #include <QDir>
+#include <QFile>
+#include <QMessageBox>
 #include <QMouseEvent>
 #include <QPixmap>
+#include <QPushButton>
+#include <QSettings>
+#include <QStatusBar>
+#include <QTemporaryDir>
+#include <QTimer>
 #include <QToolTip>
 
 #include <iostream>
 
 #include "CanvasWidget.h"
+#include "ViewerWindow.h"
 
 namespace {
 
@@ -128,11 +136,88 @@ bool testDeepTree() {
          expect(selection == leaf, "select the leaf of a deep scan");
 }
 
+bool writeFile(const QString &path, const QByteArray &data) {
+  QFile file(path);
+  return file.open(QIODevice::WriteOnly) && file.write(data) == data.size();
+}
+
+bool testViewerWindow() {
+  QTemporaryDir dir;
+  if (!expect(dir.isValid(), "create isolated GUI test directory")) {
+    return false;
+  }
+  QSettings::setDefaultFormat(QSettings::IniFormat);
+  QSettings::setPath(QSettings::IniFormat, QSettings::UserScope, dir.path());
+  ViewerWindow window;
+  window.resize(640, 420);
+  window.show();
+  QApplication::processEvents();
+  auto *canvas = window.findChild<CanvasWidget *>();
+  const QString scan = dir.filePath("scan.xml");
+  const QByteArray header =
+      "<GrandPerspectiveScanDump><ScanInfo><Folder name=\"scan\">";
+  const QByteArray trailer = "</Folder></ScanInfo></GrandPerspectiveScanDump>";
+  if (!expect(writeFile(scan, header + "<File name=\"old.txt\" size=\"42\"/>" +
+                                 trailer) && window.openFilePath(scan),
+              "open a scan in the main window")) {
+    return false;
+  }
+  click(*canvas, canvas->rect().center());
+  bool ok = expect(window.statusBar()->currentMessage() == "scan/old.txt | 42 B",
+                   "show selected path and size in the status bar");
+  ok &= saveScreenshot(window, "selected-scan");
+
+  ok &= expect(writeFile(scan, "<bad>"), "write a malformed scan to reload");
+  QTimer timer;
+  timer.setSingleShot(true);
+  const auto errorObserver = QObject::connect(&timer, &QTimer::timeout, &window, [&] {
+    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+    ok &= expect(box && box->textFormat() == Qt::PlainText, "display a plain-text error");
+    if (box) {
+      ok &= saveScreenshot(*box, "reload-error");
+      box->button(QMessageBox::Ok)->click();
+    }
+  });
+  timer.start(0);
+  QMetaObject::invokeMethod(&window, "reloadFile");
+  timer.stop();
+  QObject::disconnect(errorObserver);
+  ok &= expect(window.statusBar()->currentMessage() == "scan/old.txt | 42 B",
+               "failed reload preserves the previous selection");
+  ok &= expect(writeFile(scan, header + "<File name=\"new.txt\" size=\"99\"/>" +
+                                   trailer), "write a valid replacement scan");
+  QMetaObject::invokeMethod(&window, "reloadFile");
+  click(*canvas, canvas->rect().center());
+  ok &= expect(window.statusBar()->currentMessage() == "scan/new.txt | 99 B",
+               "successful reload replaces the scan and selection");
+
+  const QString disposable = dir.filePath("delete-me.txt");
+  ok &= expect(writeFile(disposable, "fixture"), "create a disposable file");
+  for (auto response : {QMessageBox::Cancel, QMessageBox::Yes}) {
+    const auto observer = QObject::connect(&timer, &QTimer::timeout, &window, [&] {
+      auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+      ok &= expect(box && box->defaultButton() == box->button(QMessageBox::Cancel),
+                   "deletion defaults to Cancel");
+      if (box) {
+        box->button(response)->click();
+      }
+    });
+    timer.start(0);
+    QMetaObject::invokeMethod(&window, "deletePath", Q_ARG(QString, disposable));
+    timer.stop();
+    QObject::disconnect(observer);
+    ok &= expect(QFile::exists(disposable) == (response == QMessageBox::Cancel),
+                 "delete the disposable file only when confirmed");
+  }
+  return ok;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   bool ok = testPixelSelection();
   ok &= testDeepTree();
+  ok &= testViewerWindow();
   return ok ? 0 : 1;
 }

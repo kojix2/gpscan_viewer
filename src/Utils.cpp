@@ -1,8 +1,28 @@
 #include "Utils.h"
 
+#include <QDir>
+#include <QFileInfo>
 #include <QStringList>
 
 namespace Utils {
+namespace {
+
+bool isAbsoluteNativePath(const QFileInfo &info) {
+  if (!info.isNativePath() || !info.isAbsolute() ||
+      info.filePath().contains(QChar::Null)) {
+    return false;
+  }
+#ifdef Q_OS_WIN
+  // A leading slash by itself is relative to the current drive on Windows.
+  const QString path = QDir::fromNativeSeparators(info.filePath());
+  return path.startsWith("//") ||
+         (path.size() >= 3 && path[0].isLetter() && path.mid(1, 2) == ":/");
+#else
+  return true;
+#endif
+}
+
+} // namespace
 
 QString formatSize(quint64 bytes) {
   constexpr double KB = 1024.0;
@@ -40,20 +60,50 @@ QString buildFullPath(const TreeNode *node) {
     current = current->parent;
   }
 
-  if (parts.isEmpty()) {
-    return QStringLiteral("/");
+  if (parts.size() <= 1) {
+    return parts.join(u'/');
   }
 
-  // Avoid duplication when the root is "/".
-  if (parts.first() == QStringLiteral("/")) {
-    if (parts.size() == 1) {
-      return QStringLiteral("/");
+  QString root = QDir::fromNativeSeparators(parts.takeFirst());
+  if (!root.endsWith(u'/')) {
+    root += u'/';
+  }
+  return root + parts.join(u'/');
+}
+
+QString localPath(const TreeNode *node) {
+  if (!node) {
+    return {};
+  }
+  for (auto *entry = node; entry->parent; entry = entry->parent) {
+    const QString &name = entry->name;
+    if (name.isEmpty() || name == "." || name == ".." || name.contains(u'/')) {
+      return {};
     }
-    parts.removeFirst();
-    return QStringLiteral("/") + parts.join(QStringLiteral("/"));
+#ifdef Q_OS_WIN
+    if (name.contains(u'\\') || name.contains(u':') || name.endsWith(u'.') ||
+        name.endsWith(u' ')) {
+      return {};
+    }
+#endif
   }
 
-  return parts.join(QStringLiteral("/"));
+  const QString path = buildFullPath(node);
+  return isAbsoluteNativePath(QFileInfo(path)) ? path : QString();
+}
+
+bool canDeleteLocalPath(const QFileInfo &info) {
+  if (!isAbsoluteNativePath(info) || info.isRoot()) {
+    return false;
+  }
+  if (info.isSymLink() || info.isFile()) {
+    return true;
+  }
+  if (!info.isDir()) {
+    return false;
+  }
+  const QString canonical = info.canonicalFilePath();
+  return !canonical.isEmpty() && !QDir(canonical).isRoot();
 }
 
 } // namespace Utils

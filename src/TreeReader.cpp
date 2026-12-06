@@ -110,7 +110,8 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
     if (name.isEmpty() || name == QLatin1String("/")) {
       name = volumePath;
     } else if (!QDir::isAbsolutePath(name)) {
-      name = QDir(volumePath).filePath(name);
+      const QString separator = volumePath.endsWith(u'/') ? QString() : QStringLiteral("/");
+      name = volumePath + separator + name;
     }
   }
   if (name.isEmpty()) {
@@ -138,11 +139,8 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
 }
 
 void readScanInfo(QXmlStreamReader &xml, TreeModel &model) {
-  QString volumePath =
-      xml.attributes().value(QLatin1String("volumePath")).toString();
-  if (!volumePath.isEmpty()) {
-    volumePath = QDir::cleanPath(volumePath);
-  }
+  const QString volumePath = QDir::fromNativeSeparators(
+      xml.attributes().value(QLatin1String("volumePath")).toString());
 
   while (xml.readNextStartElement()) {
     if (xml.name() != QLatin1String("Folder")) {
