@@ -184,6 +184,10 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
 }
 
 void readScanInfo(QXmlStreamReader &xml, TreeModel &model) {
+  if (xml.attributes().value(QLatin1String("fileSizeMeasure"))
+          .compare(QLatin1String("tally"), Qt::CaseInsensitive) == 0) {
+    model.setSizeMeasure(TreeModel::SizeMeasure::FileCount);
+  }
   const QString volumePath = QDir::fromNativeSeparators(
       xml.attributes().value(QLatin1String("volumePath")).toString());
 

@@ -29,6 +29,7 @@ public:
 
   void setPaletteName(const QString &name);
   QString paletteName() const;
+  QString displaySize(const TreeNode *node) const;
 
 signals:
   void selectedNodeChanged(TreeNode *node);

@@ -190,6 +190,20 @@ bool testViewerWindow() {
   click(*canvas, canvas->rect().center());
   ok &= expect(window.statusBar()->currentMessage() == "scan/new.txt | 99 B",
                "successful reload replaces the scan and selection");
+  const QByteArray tally =
+      "<GrandPerspectiveScanDump><ScanInfo fileSizeMeasure=\"tally\">"
+      "<Folder name=\"scan\"><File name=\"counted.txt\" size=\"1\"/>";
+  ok &= expect(writeFile(scan, tally + trailer), "write a tally scan");
+  QMetaObject::invokeMethod(&window, "reloadFile");
+  const QPoint center = canvas->rect().center();
+  click(*canvas, center);
+  ok &= expect(window.statusBar()->currentMessage() == "scan/counted.txt | 1 file",
+               "tally status bar shows a count, not a byte size");
+  ok &= saveScreenshot(window, "tally-selection");
+  QHelpEvent tooltip(QEvent::ToolTip, center, canvas->mapToGlobal(center));
+  QApplication::sendEvent(canvas, &tooltip);
+  ok &= expect(QToolTip::text().contains("1 file"),
+               "tally tooltip shows a count, not a byte size");
 
   const QString disposable = dir.filePath("delete-me.txt");
   ok &= expect(writeFile(disposable, "fixture"), "create a disposable file");

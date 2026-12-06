@@ -225,7 +225,7 @@ void ViewerWindow::updateSelection(TreeNode *node) {
   }
 
   QString fullPath = Utils::buildFullPath(node);
-  QString sizeText = Utils::formatSize(node->size);
+  QString sizeText = canvas->displaySize(node);
   statusBar()->showMessage(tr("%1 | %2").arg(fullPath, sizeText));
 }
 

@@ -97,6 +97,13 @@ void CanvasWidget::setPaletteName(const QString &name) {
 
 QString CanvasWidget::paletteName() const { return currentPaletteName; }
 
+QString CanvasWidget::displaySize(const TreeNode *node) const {
+  if (model && model->sizeMeasure() == TreeModel::SizeMeasure::FileCount) {
+    return node->size == 1 ? tr("1 file") : tr("%1 files").arg(node->size);
+  }
+  return Utils::formatSize(node->size);
+}
+
 void CanvasWidget::setColorMappingMode(ColorMappingMode mode) {
   if (colorMappingMode != mode) {
     colorMappingMode = mode;
@@ -181,7 +188,7 @@ bool CanvasWidget::event(QEvent *event) {
       // Explicit markup with escaped text keeps literal filenames literal.
       const QString tip = QStringLiteral("<div style='white-space: pre'>%1<br>%2</div>")
                               .arg(Utils::buildFullPath(node).toHtmlEscaped(),
-                                   Utils::formatSize(node->size));
+                                   displaySize(node));
       QToolTip::showText(helpEvent->globalPos(), tip, this, pixelRect(node->rect));
     } else {
       event->ignore();

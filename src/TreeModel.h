@@ -16,6 +16,8 @@ struct TreeNode {
 
 class TreeModel {
 public:
+  enum class SizeMeasure { Bytes, FileCount };
+
   TreeModel() = default;
   ~TreeModel();
   TreeModel(const TreeModel &) = delete;
@@ -25,9 +27,12 @@ public:
   void setRoot(TreeNode *node) { rootNode = node; }
 
   bool computeDerivedSizes();
+  SizeMeasure sizeMeasure() const { return measure; }
+  void setSizeMeasure(SizeMeasure value) { measure = value; }
 
   static void deleteSubtree(TreeNode *node);
 
 private:
   TreeNode *rootNode = nullptr;
+  SizeMeasure measure = SizeMeasure::Bytes;
 };
