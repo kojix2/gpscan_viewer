@@ -170,6 +170,69 @@ bool testTreeReaderGzip() {
   return ok;
 }
 
+QByteArray scanXml(const QByteArray &tree, const QByteArray &scanAttributes = {}) {
+  return "<GrandPerspectiveScanDump><ScanInfo " + scanAttributes + ">" +
+         tree + "</ScanInfo></GrandPerspectiveScanDump>";
+}
+
+bool testTreeReaderValidation() {
+  QTemporaryDir dir;
+  if (!dir.isValid()) {
+    return expectTrue(false, "temporary directory valid");
+  }
+
+  auto read = [&](const QByteArray &data, QString *error) {
+    return TreeReader::readFromFile(writeTempFile(dir, "scan.xml", data), error);
+  };
+  const QVector<QByteArray> invalid = {
+      "<Other><Folder name=\"folder\"/></Other>",
+      "<GrandPerspectiveScanDump><Folder name=\"folder\"/></GrandPerspectiveScanDump>",
+      "<GrandPerspectiveScanDump><ScanInfo><Folder name=\"a\"/></ScanInfo>"
+      "<ScanInfo><Folder name=\"b\"/></ScanInfo></GrandPerspectiveScanDump>",
+      scanXml("<Folder name=\"a\"/><Folder name=\"b\"/>"),
+      scanXml("<File name=\"a\" size=\"1\"/>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"1\"><Folder name=\"c\"/>"
+              "</File></Folder>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\"/></Folder>"),
+      scanXml("<Folder name=\"a\"><File size=\"1\"/></Folder>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"-1\"/></Folder>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"18446744073709551616\"/></Folder>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"18446744073709551615\"/>"
+              "<File name=\"c\" size=\"1\"/></Folder>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"1\"></Folder>"),
+      scanXml("<Folder name=\"a\"/>") + "<Extra/>",
+  };
+
+  bool ok = true;
+  for (const auto &data : invalid) {
+    QString error;
+    const auto model = read(data, &error);
+    if (model || error.isEmpty()) {
+      std::cerr << "[FAIL] accepted invalid scan: " << data.constData() << "\n";
+      ok = false;
+    }
+  }
+
+  QString error = "stale";
+  const auto model = read(
+      scanXml("<ScanComments><Folder name=\"metadata\"/></ScanComments>"
+              "<Folder name=\" dir \"><File name=\"&lt;a&gt;\" size=\"0\"/>"
+              "<Folder name=\"subfolder\"><File name=\"b\" size=\"9\"/></Folder></Folder>",
+              "volumePath=\"/volume/\""), &error);
+  ok &= expectTrue(model && error.isEmpty(), "optional metadata and escaped names");
+  if (model) {
+    const auto *root = model->root();
+    ok &= expectTrue(root->name == "/volume/ dir ", "preserve whitespace in root path");
+    ok &= expectTrue(root->size == 9, "derive size from descendants");
+    ok &= expectTrue(root->children.size() == 2 && root->children.first()->name == "<a>",
+                     "metadata folder is not included in the scan tree");
+  }
+  const auto relative = read(scanXml("<Folder name=\"folder\"/>"), &error);
+  ok &= expectTrue(relative && relative->root()->name == "folder",
+                   "missing volume path does not invent an absolute path");
+  return ok;
+}
+
 bool testFormatSize() {
   bool ok = true;
   ok &= expectTrue(Utils::formatSize(0) == "0 B", "formatSize(0)");
@@ -219,6 +282,7 @@ int main(int argc, char **argv) {
   ok &= testTreeLayout();
   ok &= testTreeReaderXml();
   ok &= testTreeReaderGzip();
+  ok &= testTreeReaderValidation();
   ok &= testFormatSize();
   ok &= testBuildFullPath();
 

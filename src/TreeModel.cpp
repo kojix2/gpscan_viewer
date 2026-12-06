@@ -1,40 +1,53 @@
 #include "TreeModel.h"
 
-TreeModel::~TreeModel() {
-  deleteSubtree(rootNode);
-  rootNode = nullptr;
-}
+#include <limits>
+
+TreeModel::~TreeModel() { deleteSubtree(rootNode); }
 
 void TreeModel::deleteSubtree(TreeNode *node) {
   if (!node) {
     return;
   }
 
-  for (TreeNode *child : node->children) {
-    deleteSubtree(child);
+  QVector<TreeNode *> pending{node};
+  while (!pending.isEmpty()) {
+    TreeNode *current = pending.takeLast();
+    pending += current->children;
+    delete current;
   }
-  delete node;
 }
 
-quint64 TreeModel::computeSize(TreeNode *node) {
-  if (!node) {
-    return 0;
+bool TreeModel::computeDerivedSizes() {
+  if (!rootNode) {
+    return true;
   }
 
-  if (node->children.isEmpty()) {
-    return node->size;
-  }
+  struct Frame {
+    TreeNode *node;
+    qsizetype nextChild = 0;
+    quint64 total = 0;
+  };
+  QVector<Frame> stack{{rootNode}};
+  while (!stack.isEmpty()) {
+    Frame &frame = stack.last();
+    if (frame.nextChild < frame.node->children.size()) {
+      TreeNode *child = frame.node->children[frame.nextChild++];
+      stack.push_back({child});
+      continue;
+    }
 
-  quint64 total = 0;
-  for (TreeNode *child : node->children) {
-    total += computeSize(child);
+    if (frame.node->size == 0) {
+      frame.node->size = frame.total;
+    }
+    const quint64 size = frame.node->size;
+    stack.removeLast();
+    if (!stack.isEmpty()) {
+      quint64 &total = stack.last().total;
+      if (size > std::numeric_limits<quint64>::max() - total) {
+        return false;
+      }
+      total += size;
+    }
   }
-
-  if (node->size == 0) {
-    node->size = total;
-  }
-
-  return node->size;
+  return true;
 }
-
-void TreeModel::computeDerivedSizes() { computeSize(rootNode); }
