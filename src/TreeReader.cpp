@@ -2,64 +2,104 @@
 
 #include <QDir>
 #include <QFile>
+#include <QFileInfo>
 #include <QXmlStreamReader>
+
+#include <algorithm>
+#include <array>
+#include <limits>
 
 #include <zlib.h>
 
-static bool isGzipData(const QByteArray &data) {
-  return data.size() >= 2 && static_cast<unsigned char>(data[0]) == 0x1f &&
-         static_cast<unsigned char>(data[1]) == 0x8b;
-}
-
-static QByteArray inflateGzip(const QByteArray &compressed, QString *errorOut) {
-  if (compressed.isEmpty()) {
-    return QByteArray();
-  }
-
-  z_stream stream;
-  std::memset(&stream, 0, sizeof(stream));
-
-  int initResult = inflateInit2(&stream, 15 + 16);
-  if (initResult != Z_OK) {
-    if (errorOut) {
-      *errorOut = QObject::tr("Failed to initialize gzip decoder.");
-    }
-    return QByteArray();
-  }
-
-  stream.next_in =
-      reinterpret_cast<Bytef *>(const_cast<char *>(compressed.data()));
-  stream.avail_in = static_cast<uInt>(compressed.size());
-
-  QByteArray output;
-  const int chunkSize = 64 * 1024;
-  int inflateResult = Z_OK;
-
-  while (inflateResult == Z_OK) {
-    int oldSize = output.size();
-    output.resize(oldSize + chunkSize);
-    stream.next_out = reinterpret_cast<Bytef *>(output.data() + oldSize);
-    stream.avail_out = static_cast<uInt>(chunkSize);
-
-    inflateResult = inflate(&stream, Z_NO_FLUSH);
-    if (inflateResult != Z_OK && inflateResult != Z_STREAM_END) {
-      if (errorOut) {
-        *errorOut = QObject::tr("Failed to decompress gzip data (code %1).")
-                        .arg(inflateResult);
-      }
-      inflateEnd(&stream);
-      return QByteArray();
-    }
-
-    int produced = chunkSize - static_cast<int>(stream.avail_out);
-    output.resize(oldSize + produced);
-  }
-
-  inflateEnd(&stream);
-  return output;
-}
-
 namespace {
+
+class GzipDevice final : public QIODevice {
+public:
+  explicit GzipDevice(QFile &source) : source(source) {
+    initialized = inflateInit2(&stream, 15 + 16) == Z_OK;
+    if (!initialized) {
+      fail(QObject::tr("Failed to initialize gzip decoder."));
+    } else {
+      open(QIODevice::ReadOnly);
+    }
+  }
+
+  ~GzipDevice() override {
+    if (initialized) {
+      inflateEnd(&stream);
+    }
+  }
+
+  bool isSequential() const override { return true; }
+  bool hasError() const { return failed; }
+
+protected:
+  qint64 readData(char *data, qint64 maxSize) override {
+    const auto capacity = static_cast<uInt>(
+        std::min<qint64>(maxSize, std::numeric_limits<uInt>::max()));
+    stream.next_out = reinterpret_cast<Bytef *>(data);
+    stream.avail_out = capacity;
+
+    while (!failed && !finished && stream.avail_out > 0) {
+      if (stream.avail_in == 0) {
+        const auto n = sourceEof ? 0 : source.read(
+            reinterpret_cast<char *>(input.data()), input.size());
+        if (n < 0) {
+          fail(QObject::tr("Failed to read gzip data: %1").arg(source.errorString()));
+          break;
+        }
+        if (n == 0) {
+          sourceEof = true;
+          if (atMemberEnd) {
+            finished = true;
+            break;
+          }
+          // The inflater can still have pending output after filling a buffer.
+        } else {
+          stream.next_in = input.data();
+          stream.avail_in = static_cast<uInt>(n);
+        }
+      }
+
+      if (atMemberEnd) {
+        if (inflateReset(&stream) != Z_OK) {
+          fail(QObject::tr("Failed to reset gzip decoder."));
+          break;
+        }
+        atMemberEnd = false;
+      }
+
+      const int result = inflate(&stream, Z_NO_FLUSH);
+      if (result == Z_STREAM_END) {
+        atMemberEnd = true;
+      } else if (result == Z_BUF_ERROR && sourceEof) {
+        fail(QObject::tr("Incomplete gzip stream."));
+      } else if (result != Z_OK) {
+        fail(QObject::tr("Invalid gzip stream (code %1).").arg(result));
+      }
+    }
+
+    const qint64 count = capacity - stream.avail_out;
+    return count == 0 && failed ? -1 : count;
+  }
+
+  qint64 writeData(const char *, qint64) override { return -1; }
+
+private:
+  void fail(const QString &message) {
+    setErrorString(message);
+    failed = true;
+  }
+
+  QFile &source;
+  z_stream stream{};
+  std::array<Bytef, 64 * 1024> input;
+  bool initialized = false;
+  bool atMemberEnd = false;
+  bool sourceEof = false;
+  bool finished = false;
+  bool failed = false;
+};
 
 TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
                    const QString &volumePath) {
@@ -194,36 +234,47 @@ std::shared_ptr<TreeModel> TreeReader::readFromFile(const QString &path,
     errorOut->clear();
   }
 
+  if (!QFileInfo(path).isFile()) {
+    return fail(QObject::tr("Not a regular scan file: %1").arg(path));
+  }
   QFile file(path);
   if (!file.open(QIODevice::ReadOnly)) {
     return fail(QObject::tr("Failed to open file: %1").arg(file.errorString()));
   }
 
-  const QByteArray rawData = file.readAll();
+  const QByteArray header = file.peek(2);
   if (file.error() != QFileDevice::NoError) {
     return fail(QObject::tr("Failed to read file: %1").arg(file.errorString()));
   }
-  if (rawData.isEmpty()) {
+  if (header.isEmpty()) {
     return fail(QObject::tr("File is empty."));
   }
 
-  QByteArray xmlData;
-  if (isGzipData(rawData)) {
-    QString decompressError;
-    xmlData = inflateGzip(rawData, &decompressError);
-    if (xmlData.isEmpty()) {
-      return fail(decompressError.isEmpty()
-                      ? QObject::tr("Failed to decompress file.")
-                      : decompressError);
+  std::unique_ptr<GzipDevice> gzip;
+  if (header.startsWith("\x1f\x8b")) {
+    gzip = std::make_unique<GzipDevice>(file);
+    if (gzip->hasError()) {
+      return fail(gzip->errorString());
     }
-  } else {
-    xmlData = rawData;
   }
 
-  QXmlStreamReader xml(xmlData);
+  QIODevice *input = gzip ? static_cast<QIODevice *>(gzip.get()) : &file;
+  QXmlStreamReader xml(input);
   auto model = std::make_shared<TreeModel>();
   readDocument(xml, *model);
 
+  if (gzip && !xml.hasError()) {
+    // Ensure the final gzip checksum and any additional member are read.
+    char tail[4096];
+    while (gzip->read(tail, sizeof(tail)) > 0) {
+    }
+  }
+  if (gzip && gzip->hasError()) {
+    return fail(gzip->errorString());
+  }
+  if (file.error() != QFileDevice::NoError) {
+    return fail(QObject::tr("Failed to read file: %1").arg(file.errorString()));
+  }
   if (xml.hasError()) {
     return fail(QObject::tr("XML error at line %1, column %2: %3")
                     .arg(xml.lineNumber())

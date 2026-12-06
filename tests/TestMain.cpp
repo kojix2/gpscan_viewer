@@ -167,6 +167,37 @@ bool testTreeReaderGzip() {
   bool ok = expectTrue(model != nullptr, "parse gpscan") &&
             expectTrue(model->root() != nullptr, "root exists") &&
             expectTrue(model->root()->children.size() == 2, "child count == 2");
+
+  QByteArray xml = sampleXml();
+  const auto split = xml.indexOf("fileA") + 1;
+  QByteArray members = gzipCompress(xml.left(split)) +
+                       gzipCompress(xml.mid(split)) +
+                       gzipCompress(QByteArray(100000, ' '));
+  auto read = [&](const QByteArray &data) {
+    const auto file = writeTempFile(dir, "members.gpscan", data);
+    return TreeReader::readFromFile(file, &error);
+  };
+  ok &= expectTrue(read(members) != nullptr, "read XML across gzip members");
+  ok &= expectTrue(!read(members.chopped(1)) && error.contains("gzip"),
+                   "reject truncated final gzip member");
+  ok &= expectTrue(!read(compressed + "trailing garbage") && error.contains("gzip"),
+                   "reject trailing non-gzip data");
+  ok &= expectTrue(!read(compressed + gzipCompress("<Other/>")) &&
+                       error.contains("XML"),
+                   "validate XML after the first gzip member");
+
+  QByteArray comment(300000, ' ');
+  quint32 seed = 42;
+  for (char &c : comment) {
+    seed = seed * 1664525u + 1013904223u;
+    c = 'a' + ((seed >> 16) % 26);
+  }
+  const auto large = gzipCompress(xml + "<!--" + comment + "-->");
+  ok &= expectTrue(large.size() > 64 * 1024 && read(large) != nullptr,
+                   "read gzip data spanning multiple input buffers");
+  compressed[compressed.size() - 8] = compressed.at(compressed.size() - 8) ^ 1;
+  ok &= expectTrue(!read(compressed) && error.contains("gzip"),
+                   "reject an invalid gzip checksum");
   return ok;
 }
 
