@@ -82,6 +82,10 @@ add_test(NAME gpscan_viewer_gui_tests COMMAND gpscan_viewer_gui_tests)
 set_tests_properties(gpscan_viewer_gui_tests PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 
+add_test(NAME gpscan_viewer_cli_tests
+  COMMAND ${CMAKE_COMMAND} -DVIEWER=$<TARGET_FILE:gpscan_viewer>
+          -P ${CMAKE_CURRENT_SOURCE_DIR}/tests/TestCli.cmake)
+
 set(CPACK_PACKAGE_NAME "gpscan_viewer")
 set(CPACK_PACKAGE_VENDOR "gpscan_viewer")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})

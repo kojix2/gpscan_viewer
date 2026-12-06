@@ -1,9 +1,9 @@
 #include <QApplication>
-#include <QCommandLineOption>
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QFileInfo>
 #include <QString>
+#include <QTextStream>
 
 #include "ViewerWindow.h"
 
@@ -14,60 +14,50 @@ int main(int argc, char *argv[]) {
     parser.addHelpOption();
     parser.addVersionOption();
     parser.addPositionalArgument(QObject::tr("file"),
-                                 QObject::tr("Path to .gpscan or .xml file."));
+                                 QObject::tr("Path to .gpscan or .xml file."),
+                                 QStringLiteral("[file]"));
   };
 
-  bool wantsHelp = false;
-  bool wantsVersion = false;
-  for (int i = 1; i < argc; ++i) {
-    const QString arg = QString::fromLocal8Bit(argv[i]);
-    if (arg == QStringLiteral("-h") || arg == QStringLiteral("--help")) {
-      wantsHelp = true;
-    } else if (arg == QStringLiteral("-v") ||
-               arg == QStringLiteral("--version")) {
-      wantsVersion = true;
-    }
-  }
-
-  if (wantsHelp || wantsVersion) {
-    QCoreApplication app(argc, argv);
-
+  auto setApplicationInfo = [] {
     QCoreApplication::setApplicationName("gpscan_viewer");
 #ifdef GPSCAN_VIEWER_VERSION
     QCoreApplication::setApplicationVersion(
         QStringLiteral(GPSCAN_VIEWER_VERSION));
 #endif
+  };
 
-    QCommandLineParser parser;
-    setupParser(parser);
-    parser.process(app);
-
-    if (wantsHelp) {
-      parser.showHelp();
+  for (int i = 1; i < argc; ++i) {
+    const QString arg = QString::fromLocal8Bit(argv[i]);
+    if (arg == QStringLiteral("--")) {
+      break;
     }
-    if (wantsVersion) {
-      parser.showVersion();
+    if (arg == QStringLiteral("-h") || arg == QStringLiteral("--help") ||
+        arg == QStringLiteral("--help-all") || arg == QStringLiteral("-v") ||
+        arg == QStringLiteral("--version")) {
+      QCoreApplication app(argc, argv);
+      setApplicationInfo();
+      QCommandLineParser parser;
+      setupParser(parser);
+      parser.process(app);
+      return 0;
     }
-    return 0;
   }
 
   QApplication app(argc, argv);
-
-  QCoreApplication::setApplicationName("gpscan_viewer");
-#ifdef GPSCAN_VIEWER_VERSION
-  QCoreApplication::setApplicationVersion(
-      QStringLiteral(GPSCAN_VIEWER_VERSION));
-#endif
-
+  setApplicationInfo();
   QCommandLineParser parser;
   setupParser(parser);
   parser.process(app);
+  const QStringList positionalArgs = parser.positionalArguments();
+  if (positionalArgs.size() > 1) {
+    QTextStream(stderr) << QObject::tr("Expected at most one scan file.") << Qt::endl;
+    return 2;
+  }
 
   ViewerWindow window;
   window.resize(1200, 800);
   window.show();
 
-  const QStringList positionalArgs = parser.positionalArguments();
   if (!positionalArgs.isEmpty()) {
     window.openFilePath(QFileInfo(positionalArgs.first()).absoluteFilePath());
   }

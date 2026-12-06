@@ -1,8 +1,8 @@
 [Desktop Entry]
 Type=Application
 Name=GPScan Viewer
-Exec=gpscan_viewer
+Exec=gpscan_viewer %f
 Icon=gpscan_viewer
-Categories=Utility;Visualization;
+Categories=Utility;FileTools;
 Terminal=false
 StartupNotify=true
