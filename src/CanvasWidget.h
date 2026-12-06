@@ -44,15 +44,18 @@ private:
   QColor colorForNode(const TreeNode *node, int depth) const;
 
   // Draw rectangle with GrandPerspective-style two-triangle gradient
-  void drawBevelRect(QImage &image, const QRectF &rect, const QColor &base);
+  void drawBevelRect(QImage &image, const QRectF &rect, const QRect &pixels,
+                     const QColor &base);
 
   void drawNode(QImage &image, TreeNode *node, int depth);
   void drawSelection(QPainter &painter, TreeNode *node);
   void drawHoveredAncestors(QPainter &painter, TreeNode *node);
-  TreeNode *findNode(TreeNode *node, const QPointF &pos);
-  void updateTooltip(const QPointF &rawPos);
+  TreeNode *findNode(const QPoint &pos) const;
+  void selectNode(TreeNode *node);
+  void setHoveredNode(TreeNode *node);
+  void relayout();
   void showContextMenu(const QPoint &globalPos, TreeNode *node);
-  QPointF mapToLayout(const QPointF &pos) const;
+  QRect pixelRect(const QRectF &rect) const;
 
   std::shared_ptr<TreeModel> model;
   TreeNode *selectedNode = nullptr;

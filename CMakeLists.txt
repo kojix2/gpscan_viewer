@@ -66,6 +66,20 @@ target_link_libraries(gpscan_viewer_tests PRIVATE Qt6::Core ZLIB::ZLIB)
 
 add_test(NAME gpscan_viewer_tests COMMAND gpscan_viewer_tests)
 
+add_executable(gpscan_viewer_gui_tests
+  tests/TestGui.cpp
+  src/CanvasWidget.cpp
+  src/Palette.cpp
+  src/TreeLayout.cpp
+  src/TreeModel.cpp
+  src/Utils.cpp
+)
+target_include_directories(gpscan_viewer_gui_tests PRIVATE src)
+target_link_libraries(gpscan_viewer_gui_tests PRIVATE Qt6::Widgets)
+add_test(NAME gpscan_viewer_gui_tests COMMAND gpscan_viewer_gui_tests)
+set_tests_properties(gpscan_viewer_gui_tests PROPERTIES
+  ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 set(CPACK_PACKAGE_NAME "gpscan_viewer")
 set(CPACK_PACKAGE_VENDOR "gpscan_viewer")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})

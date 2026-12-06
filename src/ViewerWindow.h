@@ -32,6 +32,5 @@ private:
   CanvasWidget *canvas = nullptr;
   QToolBar *toolBar = nullptr;
   QComboBox *colorMappingCombo = nullptr;
-  std::shared_ptr<TreeModel> currentModel;
   QString currentPath;
 };

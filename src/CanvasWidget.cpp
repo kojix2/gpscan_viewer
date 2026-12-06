@@ -2,11 +2,11 @@
 
 #include <QClipboard>
 #include <QContextMenuEvent>
+#include <QImage>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
 #include <QGuiApplication>
-#include <QImage>
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
@@ -19,7 +19,6 @@
 
 #include "TreeLayout.h"
 #include "Utils.h"
-
 #include "Palette.h"
 
 namespace {
@@ -76,6 +75,7 @@ std::array<QRgb, kGradientSteps> buildGradientColors(const QColor &base,
 
 CanvasWidget::CanvasWidget(QWidget *parent) : QWidget(parent) {
   setMouseTracking(true);
+  setFocusPolicy(Qt::ClickFocus);
   currentPaletteName = palettes::defaultPaletteName();
   palette = palettes::paletteForName(currentPaletteName);
 }
@@ -107,9 +107,12 @@ void CanvasWidget::setColorMappingMode(ColorMappingMode mode) {
 
 void CanvasWidget::setModel(std::shared_ptr<TreeModel> newModel) {
   model = std::move(newModel);
-  selectedNode = nullptr;
-  hoveredNode = nullptr;
-  update();
+  if (selectedNode) {
+    selectedNode = nullptr;
+    emit selectedNodeChanged(nullptr);
+  }
+  setHoveredNode(nullptr);
+  relayout();
 }
 
 void CanvasWidget::paintEvent(QPaintEvent *event) {
@@ -121,99 +124,95 @@ void CanvasWidget::paintEvent(QPaintEvent *event) {
     return;
   }
 
-  // Draw pixel-by-pixel using QImage
   QImage image(size(), QImage::Format_RGB32);
   image.fill(Qt::black);
-
   drawNode(image, model->root(), 0);
-
   painter.drawImage(0, 0, image);
 
-  // Highlight hovered ancestors (excluding root)
   if (hoveredNode) {
     drawHoveredAncestors(painter, hoveredNode);
   }
-
-  // Highlight selected node
   if (selectedNode) {
     drawSelection(painter, selectedNode);
   }
 }
 
-void CanvasWidget::mousePressEvent(QMouseEvent *event) {
-  if (!model || !model->root()) {
-    return;
-  }
-
-  TreeNode *hit = findNode(model->root(), mapToLayout(event->position()));
-  if (hit != selectedNode) {
-    selectedNode = hit;
+void CanvasWidget::selectNode(TreeNode *node) {
+  if (node != selectedNode) {
+    selectedNode = node;
     emit selectedNodeChanged(selectedNode);
     update();
   }
 }
 
+void CanvasWidget::mousePressEvent(QMouseEvent *event) {
+  if (event->button() != Qt::LeftButton) {
+    QWidget::mousePressEvent(event);
+    return;
+  }
+
+  const auto pos = event->position();
+  selectNode(findNode(QPoint(std::floor(pos.x()), std::floor(pos.y()))));
+}
+
+void CanvasWidget::relayout() {
+  if (model && model->root()) {
+    TreeLayout::layout(model->root(), QRectF(rect()));
+  }
+  update();
+}
+
 void CanvasWidget::resizeEvent(QResizeEvent *event) {
   QWidget::resizeEvent(event);
-  if (model && model->root()) {
-    QRectF bounds(0, 0, width(), height());
-    TreeLayout::layout(model->root(), bounds);
-  }
+  setHoveredNode(nullptr);
+  relayout();
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent *event) {
-  updateTooltip(event->position());
+  const auto pos = event->position();
+  setHoveredNode(findNode(QPoint(std::floor(pos.x()), std::floor(pos.y()))));
 }
 
 bool CanvasWidget::event(QEvent *event) {
-  if (event->type() == QEvent::ToolTip) {
-    auto *helpEvent = static_cast<QHelpEvent *>(event);
-    updateTooltip(helpEvent->pos());
+  if (event->type() == QEvent::Leave) {
+    setHoveredNode(nullptr);
+  } else if (event->type() == QEvent::ToolTip) {
+    const auto *helpEvent = static_cast<QHelpEvent *>(event);
+    auto *node = findNode(helpEvent->pos());
+    setHoveredNode(node);
+    if (node) {
+      // Explicit markup with escaped text keeps literal filenames literal.
+      const QString tip = QStringLiteral("<div style='white-space: pre'>%1<br>%2</div>")
+                              .arg(Utils::buildFullPath(node).toHtmlEscaped(),
+                                   Utils::formatSize(node->size));
+      QToolTip::showText(helpEvent->globalPos(), tip, this, pixelRect(node->rect));
+    } else {
+      event->ignore();
+    }
     return true;
   }
   return QWidget::event(event);
 }
 
 void CanvasWidget::contextMenuEvent(QContextMenuEvent *event) {
-  if (!model || !model->root()) {
-    return;
-  }
-
-  TreeNode *hit = findNode(model->root(), mapToLayout(event->pos()));
+  const bool keyboard = event->reason() == QContextMenuEvent::Keyboard;
+  TreeNode *hit = keyboard ? selectedNode : findNode(event->pos());
   if (!hit) {
+    event->ignore();
     return;
   }
 
-  if (hit != selectedNode) {
-    selectedNode = hit;
-    emit selectedNodeChanged(selectedNode);
-    update();
-  }
-
-  showContextMenu(event->globalPos(), hit);
+  selectNode(hit);
+  const QPoint globalPos = keyboard ? mapToGlobal(pixelRect(hit->rect).center())
+                                    : event->globalPos();
+  showContextMenu(globalPos, hit);
 }
 
-void CanvasWidget::updateTooltip(const QPointF &rawPos) {
-  if (!model || !model->root()) {
-    QToolTip::hideText();
-    return;
-  }
-
-  const QPointF layoutPos = mapToLayout(rawPos);
-  TreeNode *node = findNode(model->root(), layoutPos);
-  if (node && node != hoveredNode) {
+void CanvasWidget::setHoveredNode(TreeNode *node) {
+  if (node != hoveredNode) {
     hoveredNode = node;
-    QString fullPath = Utils::buildFullPath(node);
-    QString sizeText = Utils::formatSize(node->size);
-    QString tip = QString("%1\n%2").arg(fullPath, sizeText);
-    QToolTip::showText(mapToGlobal(rawPos.toPoint()), tip, this);
-    update();
-  } else if (!node) {
-    if (hoveredNode) {
-      hoveredNode = nullptr;
-      update();
-    }
     QToolTip::hideText();
+    update();
   }
 }
 
@@ -271,20 +270,20 @@ void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
   menu.exec(globalPos);
 }
 
-QPointF CanvasWidget::mapToLayout(const QPointF &pos) const {
-  return QPointF(pos.x(), height() - pos.y());
+QRect CanvasWidget::pixelRect(const QRectF &rect) const {
+  const int left = qRound(rect.left());
+  const int right = qRound(rect.right());
+  const int top = qRound(rect.bottom());
+  const int bottom = qRound(rect.top());
+  return QRect(left, height() - top, right - left, top - bottom);
 }
 
 void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
-                                 const QColor &base) {
-  int x0 = static_cast<int>(rect.x() + 0.5);
-  int y0 = static_cast<int>(rect.y() + 0.5);
-  int rectWidth = static_cast<int>(rect.x() + rect.width() + 0.5) - x0;
-  int rectHeight = static_cast<int>(rect.y() + rect.height() + 0.5) - y0;
-
-  if (rectWidth <= 0 || rectHeight <= 0) {
-    return;
-  }
+                                 const QRect &pixels, const QColor &base) {
+  const int x0 = pixels.x();
+  const int y0 = image.height() - pixels.y() - pixels.height();
+  const int rectWidth = pixels.width();
+  const int rectHeight = pixels.height();
 
   const int imgWidth = image.width();
   const int imgHeight = image.height();
@@ -302,7 +301,7 @@ void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
     if (x < 0 || x >= imgWidth || y < 0 || y >= imgHeight) {
       return;
     }
-    data[y * stride + x] = color;
+    data[qsizetype(y) * stride + x] = color;
   };
 
   // Horizontal lines: upper-left triangle
@@ -312,7 +311,7 @@ void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
         std::clamp(static_cast<int>(std::lround(gradient)), 0, 255);
     QRgb color = gradientColors[gradientIndex];
 
-    int maxX = (rectHeight - y - 1) * rectWidth / rectHeight;
+    int maxX = qint64(rectHeight - y - 1) * rectWidth / rectHeight;
     int yWrite =
         imgHeight - y0 - y - 1; // Match original bitmap's flipped Y-axis
     for (int x = 0; x < maxX; ++x) {
@@ -327,7 +326,7 @@ void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
         std::clamp(static_cast<int>(std::lround(gradient)), 0, 255);
     QRgb color = gradientColors[gradientIndex];
 
-    int minY = (rectWidth - x - 1) * rectHeight / rectWidth;
+    int minY = qint64(rectWidth - x - 1) * rectHeight / rectWidth;
     int startY = imgHeight - y0 - rectHeight;
     int rows = rectHeight - minY;
     for (int y = 0; y < rows; ++y) {
@@ -341,13 +340,12 @@ void CanvasWidget::drawNode(QImage &image, TreeNode *node, int depth) {
     return;
   }
 
-  // Skip rectangles smaller than 1 pixel
-  if (node->rect.width() < 1.0 || node->rect.height() < 1.0) {
+  const QRect pixels = pixelRect(node->rect);
+  if (pixels.isEmpty()) {
     return;
   }
 
-  QColor base = colorForNode(node, depth);
-  drawBevelRect(image, node->rect, base);
+  drawBevelRect(image, node->rect, pixels, colorForNode(node, depth));
 
   for (TreeNode *child : node->children) {
     drawNode(image, child, depth + 1);
@@ -355,14 +353,18 @@ void CanvasWidget::drawNode(QImage &image, TreeNode *node, int depth) {
 }
 
 void CanvasWidget::drawSelection(QPainter &painter, TreeNode *node) {
-  if (!node)
+  const QRect pixels = pixelRect(node->rect);
+  if (pixels.isEmpty()) {
     return;
+  }
+  if (pixels.width() <= 2 || pixels.height() <= 2) {
+    painter.fillRect(pixels, Qt::yellow);
+    return;
+  }
 
   painter.setPen(QPen(Qt::yellow, 2));
   painter.setBrush(Qt::NoBrush);
-  QRectF rect = node->rect;
-  rect.moveTop(height() - rect.y() - rect.height());
-  painter.drawRect(rect.adjusted(1, 1, -1, -1));
+  painter.drawRect(QRectF(pixels).adjusted(1, 1, -1, -1));
 }
 
 void CanvasWidget::drawHoveredAncestors(QPainter &painter, TreeNode *node) {
@@ -381,9 +383,10 @@ void CanvasWidget::drawHoveredAncestors(QPainter &painter, TreeNode *node) {
       break;
     }
 
-    QRectF rect = cur->rect;
-    rect.moveTop(height() - rect.y() - rect.height());
-    painter.drawRect(rect.adjusted(0.5, 0.5, -0.5, -0.5));
+    const QRect pixels = pixelRect(cur->rect);
+    if (!pixels.isEmpty()) {
+      painter.drawRect(QRectF(pixels).adjusted(0.5, 0.5, -0.5, -0.5));
+    }
 
     cur = cur->parent;
   }
@@ -479,19 +482,23 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth) const {
   return palette[index];
 }
 
-TreeNode *CanvasWidget::findNode(TreeNode *node, const QPointF &pos) {
-  if (!node || !node->rect.contains(pos)) {
+TreeNode *CanvasWidget::findNode(const QPoint &pos) const {
+  TreeNode *node = model ? model->root() : nullptr;
+  if (!node || !pixelRect(node->rect).contains(pos)) {
     return nullptr;
   }
 
-  for (TreeNode *child : node->children) {
-    if (child->rect.contains(pos)) {
-      TreeNode *found = findNode(child, pos);
-      if (found) {
-        return found;
+  while (true) {
+    TreeNode *hit = nullptr;
+    for (TreeNode *child : node->children) {
+      if (pixelRect(child->rect).contains(pos)) {
+        hit = child;
+        break;
       }
     }
+    if (!hit) {
+      return node;
+    }
+    node = hit;
   }
-
-  return node;
 }

@@ -20,7 +20,6 @@
 
 #include "CanvasWidget.h"
 #include "Palette.h"
-#include "TreeLayout.h"
 #include "TreeReader.h"
 #include "Utils.h"
 
@@ -213,12 +212,8 @@ void ViewerWindow::changeColorMapping(int index) {
 
 void ViewerWindow::setModel(std::shared_ptr<TreeModel> model,
                             const QString &sourcePath) {
-  currentModel = std::move(model);
   currentPath = sourcePath;
-
-  QRectF bounds(0, 0, canvas->width(), canvas->height());
-  TreeLayout::layout(currentModel->root(), bounds);
-  canvas->setModel(currentModel);
+  canvas->setModel(std::move(model));
 
   statusBar()->showMessage(tr("Loaded: %1").arg(currentPath));
 }
