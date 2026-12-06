@@ -1,6 +1,8 @@
 #pragma once
 
+#include <QImage>
 #include <QWidget>
+#include <array>
 #include <memory>
 
 #include <QString>
@@ -41,13 +43,17 @@ protected:
   void contextMenuEvent(QContextMenuEvent *event) override;
 
 private:
-  QColor colorForNode(const TreeNode *node, int depth) const;
+  using Gradient = std::array<QRgb, 256>;
+
+  QColor colorForNode(const TreeNode *node, int depth,
+                      const TreeNode *topFolder) const;
 
   // Draw rectangle with GrandPerspective-style two-triangle gradient
   void drawBevelRect(QImage &image, const QRectF &rect, const QRect &pixels,
-                     const QColor &base);
+                     const Gradient &gradientColors);
 
-  void drawNode(QImage &image, TreeNode *node, int depth);
+  void renderTreemap();
+  void invalidateTreemap();
   void drawSelection(QPainter &painter, TreeNode *node);
   void drawHoveredAncestors(QPainter &painter, TreeNode *node);
   TreeNode *findNode(const QPoint &pos) const;
@@ -58,6 +64,7 @@ private:
   QRect pixelRect(const QRectF &rect) const;
 
   std::shared_ptr<TreeModel> model;
+  QImage treemap;
   TreeNode *selectedNode = nullptr;
   TreeNode *hoveredNode = nullptr;
   QVector<QColor> palette;

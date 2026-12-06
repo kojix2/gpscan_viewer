@@ -6,23 +6,6 @@
 
 namespace {
 
-void mirrorRects(TreeNode *node, const QRectF &rootBounds) {
-  if (!node) {
-    return;
-  }
-
-  const QRectF r = node->rect;
-  const double newX = rootBounds.x() + rootBounds.width() -
-                      (r.x() - rootBounds.x()) - r.width();
-  const double newY = rootBounds.y() + rootBounds.height() -
-                      (r.y() - rootBounds.y()) - r.height();
-  node->rect = QRectF(newX, newY, r.width(), r.height());
-
-  for (TreeNode *child : node->children) {
-    mirrorRects(child, rootBounds);
-  }
-}
-
 struct LayoutNode {
   TreeNode *leaf = nullptr;
   LayoutNode *left = nullptr;
@@ -121,15 +104,18 @@ void layoutBinary(LayoutNode *node, const QRectF &rect,
 }
 
 void layoutGroup(const QVector<TreeNode *> &items, const QRectF &bounds,
-                 std::vector<std::unique_ptr<LayoutNode>> &storage);
-
-void layoutNode(TreeNode *node, const QRectF &bounds,
-                std::vector<std::unique_ptr<LayoutNode>> &storage) {
-  if (!node) {
-    return;
+                 QVector<TreeNode *> &pending) {
+  if (items.size() == 1) {
+    items.first()->rect = bounds;
+    pending.push_back(items.first());
+  } else if (!items.isEmpty()) {
+    std::vector<std::unique_ptr<LayoutNode>> storage;
+    layoutBinary(buildBalancedTree(items, storage), bounds, pending);
   }
+}
 
-  node->rect = bounds;
+void layoutNode(TreeNode *node, QVector<TreeNode *> &pending) {
+  const QRectF bounds = node->rect;
   if (node->children.isEmpty()) {
     return;
   }
@@ -143,7 +129,9 @@ void layoutNode(TreeNode *node, const QRectF &bounds,
   double dirSize = 0.0;
 
   for (TreeNode *child : node->children) {
-    if (!child || child->size == 0) {
+    if (child->size == 0 || bounds.isEmpty()) {
+      child->rect = {};
+      pending.push_back(child);
       continue;
     }
     if (child->isDir) {
@@ -167,50 +155,39 @@ void layoutNode(TreeNode *node, const QRectF &bounds,
       QRectF fileRect(bounds.x(), bounds.y(), w, bounds.height());
       QRectF dirRect(bounds.x() + w, bounds.y(), bounds.width() - w,
                      bounds.height());
-      layoutGroup(files, fileRect, storage);
-      layoutGroup(dirs, dirRect, storage);
+      layoutGroup(files, fileRect, pending);
+      layoutGroup(dirs, dirRect, pending);
     } else {
       double h = bounds.height() * ratio;
       QRectF fileRect(bounds.x(), bounds.y(), bounds.width(), h);
       QRectF dirRect(bounds.x(), bounds.y() + h, bounds.width(),
                      bounds.height() - h);
-      layoutGroup(files, fileRect, storage);
-      layoutGroup(dirs, dirRect, storage);
+      layoutGroup(files, fileRect, pending);
+      layoutGroup(dirs, dirRect, pending);
     }
   } else {
-    // Either only files or only dirs
-    QVector<TreeNode *> all = files;
-    all += dirs;
-    layoutGroup(all, bounds, storage);
-  }
-}
-
-void layoutGroup(const QVector<TreeNode *> &items, const QRectF &bounds,
-                 std::vector<std::unique_ptr<LayoutNode>> &storage) {
-  if (items.isEmpty()) {
-    return;
-  }
-
-  LayoutNode *root = buildBalancedTree(items, storage);
-  if (!root) {
-    return;
-  }
-
-  QVector<TreeNode *> leaves;
-  layoutBinary(root, bounds, leaves);
-
-  for (TreeNode *leaf : leaves) {
-    layoutNode(leaf, leaf->rect, storage);
+    layoutGroup(files.isEmpty() ? dirs : files, bounds, pending);
   }
 }
 
 } // namespace
 
 void TreeLayout::layout(TreeNode *root, const QRectF &bounds) {
-  std::vector<std::unique_ptr<LayoutNode>> storage;
-  layoutNode(root, bounds, storage);
+  if (!root) {
+    return;
+  }
 
-  // GrandPerspective-compatible orientation: mirror both X and Y within the
-  // root bounds.
-  mirrorRects(root, bounds);
+  root->rect = bounds;
+  QVector<TreeNode *> pending{root};
+  while (!pending.isEmpty()) {
+    TreeNode *node = pending.takeLast();
+    layoutNode(node, pending);
+
+    // Mirror both axes without changing the unmirrored bounds of pending children.
+    if (!node->rect.isEmpty()) {
+      const QRectF r = node->rect;
+      node->rect.moveTo(bounds.left() + (bounds.right() - r.right()),
+                        bounds.top() + (bounds.bottom() - r.bottom()));
+    }
+  }
 }

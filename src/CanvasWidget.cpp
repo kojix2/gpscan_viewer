@@ -2,7 +2,7 @@
 
 #include <QClipboard>
 #include <QContextMenuEvent>
-#include <QImage>
+#include <QHash>
 #include <QDesktopServices>
 #include <QDir>
 #include <QFileInfo>
@@ -93,7 +93,7 @@ void CanvasWidget::setPaletteName(const QString &name) {
 
   currentPaletteName = effective;
   palette = std::move(next);
-  update();
+  invalidateTreemap();
 }
 
 QString CanvasWidget::paletteName() const { return currentPaletteName; }
@@ -101,7 +101,7 @@ QString CanvasWidget::paletteName() const { return currentPaletteName; }
 void CanvasWidget::setColorMappingMode(ColorMappingMode mode) {
   if (colorMappingMode != mode) {
     colorMappingMode = mode;
-    update();
+    invalidateTreemap();
   }
 }
 
@@ -118,16 +118,14 @@ void CanvasWidget::setModel(std::shared_ptr<TreeModel> newModel) {
 void CanvasWidget::paintEvent(QPaintEvent *event) {
   Q_UNUSED(event);
   QPainter painter(this);
-  painter.fillRect(rect(), Qt::black);
-
-  if (!model || !model->root()) {
+  if (treemap.isNull() && model && model->root()) {
+    renderTreemap();
+  }
+  if (treemap.isNull()) {
+    painter.fillRect(rect(), Qt::black);
     return;
   }
-
-  QImage image(size(), QImage::Format_RGB32);
-  image.fill(Qt::black);
-  drawNode(image, model->root(), 0);
-  painter.drawImage(0, 0, image);
+  painter.drawImage(0, 0, treemap);
 
   if (hoveredNode) {
     drawHoveredAncestors(painter, hoveredNode);
@@ -159,7 +157,7 @@ void CanvasWidget::relayout() {
   if (model && model->root()) {
     TreeLayout::layout(model->root(), QRectF(rect()));
   }
-  update();
+  invalidateTreemap();
 }
 
 void CanvasWidget::resizeEvent(QResizeEvent *event) {
@@ -278,8 +276,13 @@ QRect CanvasWidget::pixelRect(const QRectF &rect) const {
   return QRect(left, height() - top, right - left, top - bottom);
 }
 
+void CanvasWidget::invalidateTreemap() {
+  treemap = {};
+  update();
+}
+
 void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
-                                 const QRect &pixels, const QColor &base) {
+                                 const QRect &pixels, const Gradient &gradientColors) {
   const int x0 = pixels.x();
   const int y0 = image.height() - pixels.y() - pixels.height();
   const int rectWidth = pixels.width();
@@ -287,12 +290,6 @@ void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
 
   const int imgWidth = image.width();
   const int imgHeight = image.height();
-
-  // GrandPerspective original algorithm: two triangles filled by horizontal and
-  // vertical gradient lines, using a gradient palette derived from the base
-  // color.
-  constexpr double kDefaultColorGradient = 0.5;
-  const auto gradientColors = buildGradientColors(base, kDefaultColorGradient);
 
   QRgb *data = reinterpret_cast<QRgb *>(image.bits());
   const int stride = image.bytesPerLine() / static_cast<int>(sizeof(QRgb));
@@ -335,20 +332,49 @@ void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
   }
 }
 
-void CanvasWidget::drawNode(QImage &image, TreeNode *node, int depth) {
-  if (!node) {
+void CanvasWidget::renderTreemap() {
+  treemap = QImage(size(), QImage::Format_RGB32);
+  if (treemap.isNull()) {
     return;
   }
+  treemap.fill(Qt::black);
 
-  const QRect pixels = pixelRect(node->rect);
-  if (pixels.isEmpty()) {
-    return;
-  }
+  struct Tile {
+    const TreeNode *node;
+    const TreeNode *topFolder;
+    int depth;
+  };
+  const TreeNode *root = model->root();
+  QVector<Tile> pending{{root, root, 0}};
+  QHash<QRgb, Gradient> gradients;
+  while (!pending.isEmpty()) {
+    const Tile tile = pending.takeLast();
+    const QRect pixels = pixelRect(tile.node->rect);
+    if (pixels.isEmpty()) {
+      continue;
+    }
 
-  drawBevelRect(image, node->rect, pixels, colorForNode(node, depth));
+    bool covered = false;
+    const auto &children = tile.node->children;
+    for (auto child = children.crbegin(); child != children.crend(); ++child) {
+      const QRect childPixels = pixelRect((*child)->rect);
+      if (!childPixels.isEmpty()) {
+        const TreeNode *topFolder =
+            tile.depth == 0 && (*child)->isDir ? *child : tile.topFolder;
+        pending.push_back({*child, topFolder, tile.depth + 1});
+        covered |= childPixels == pixels;
+      }
+    }
+    if (covered) {
+      continue;
+    }
 
-  for (TreeNode *child : node->children) {
-    drawNode(image, child, depth + 1);
+    const QColor base = colorForNode(tile.node, tile.depth, tile.topFolder);
+    auto gradient = gradients.constFind(base.rgb());
+    if (gradient == gradients.constEnd()) {
+      gradient = gradients.insert(base.rgb(), buildGradientColors(base, 0.5));
+    }
+    drawBevelRect(treemap, tile.node->rect, pixels, *gradient);
   }
 }
 
@@ -378,21 +404,24 @@ void CanvasWidget::drawHoveredAncestors(QPainter &painter, TreeNode *node) {
   painter.setBrush(Qt::NoBrush);
 
   TreeNode *cur = node;
+  QRect previous;
   while (cur) {
     if (cur == model->root()) {
       break;
     }
 
     const QRect pixels = pixelRect(cur->rect);
-    if (!pixels.isEmpty()) {
+    if (!pixels.isEmpty() && pixels != previous) {
       painter.drawRect(QRectF(pixels).adjusted(0.5, 0.5, -0.5, -0.5));
+      previous = pixels;
     }
 
     cur = cur->parent;
   }
 }
 
-QColor CanvasWidget::colorForNode(const TreeNode *node, int depth) const {
+QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
+                                  const TreeNode *topFolder) const {
   if (!node) {
     return QColor(128, 128, 128);
   }
@@ -417,23 +446,6 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth) const {
       return n->name;
     }
     return n->parent ? n->parent->name : QString();
-  };
-
-  auto topFolderKey = [](const TreeNode *n) -> QString {
-    if (!n) {
-      return QString();
-    }
-    const TreeNode *cur = n;
-    // Walk to the node directly under the root.
-    while (cur->parent && cur->parent->parent) {
-      cur = cur->parent;
-    }
-    // If the root has name "/", cur might still be a file; use its parent when
-    // possible.
-    if (!cur->isDir && cur->parent) {
-      return cur->parent->name;
-    }
-    return cur->name;
   };
 
   int index = 0;
@@ -461,7 +473,7 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth) const {
     break;
   }
   case ColorMappingMode::TopFolder: {
-    QString key = topFolderKey(node);
+    QString key = topFolder->name;
     if (key.isEmpty()) {
       key = node->name;
     }

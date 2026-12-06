@@ -59,15 +59,23 @@ bool testPixelSelection() {
   canvas.setModel(model);
   QApplication::processEvents();
   const QImage beforeHover = canvas.grab().toImage();
+  canvas.setColorMappingMode(CanvasWidget::ColorMappingMode::Level);
+  const QImage levelColor = canvas.grab().toImage();
+  bool ok = expect(levelColor != beforeHover, "changing the color mapping repaints");
+  canvas.setPaletteName("Rainbow");
+  ok &= expect(levelColor != canvas.grab().toImage(), "changing the palette repaints");
+  canvas.setColorMappingMode(CanvasWidget::ColorMappingMode::Extension);
+  canvas.setPaletteName({});
+  const QImage beforeTooltip = canvas.grab().toImage();
   const QPoint hoverPos(99, 20);
   QHelpEvent tooltip(QEvent::ToolTip, hoverPos, canvas.mapToGlobal(hoverPos));
   QApplication::sendEvent(&canvas, &tooltip);
-  bool ok = expect(QToolTip::text().contains("&lt;thin&gt;"),
-                   "show filenames as literal tooltip text");
-  ok &= expect(beforeHover != canvas.grab().toImage(), "hover adds a highlight");
+  ok &= expect(QToolTip::text().contains("&lt;thin&gt;"),
+               "show filenames as literal tooltip text");
+  ok &= expect(beforeTooltip != canvas.grab().toImage(), "hover adds a highlight");
   QEvent leave(QEvent::Leave);
   QApplication::sendEvent(&canvas, &leave);
-  ok &= expect(beforeHover == canvas.grab().toImage(),
+  ok &= expect(beforeTooltip == canvas.grab().toImage(),
                "hover outline disappears when the cursor leaves");
 
   click(canvas, QPointF(99, 20));
@@ -90,9 +98,41 @@ bool testPixelSelection() {
   return ok;
 }
 
+bool testDeepTree() {
+  CanvasWidget canvas;
+  canvas.resize(120, 80);
+  canvas.show();
+
+  auto model = std::make_shared<TreeModel>();
+  auto *root = new TreeNode();
+  root->isDir = true;
+  model->setRoot(root);
+  TreeNode *folder = root;
+  for (int i = 0; i < 20000; ++i) {
+    folder = addFile(folder, "dir", 0);
+    folder->isDir = true;
+  }
+  auto *leaf = addFile(folder, "leaf.txt", 42);
+  if (!expect(model->computeDerivedSizes(), "compute sizes for a deep scan")) {
+    return false;
+  }
+
+  TreeNode *selection = nullptr;
+  QObject::connect(&canvas, &CanvasWidget::selectedNodeChanged, &canvas,
+                   [&](TreeNode *node) { selection = node; });
+  canvas.setColorMappingMode(CanvasWidget::ColorMappingMode::TopFolder);
+  canvas.setModel(model);
+  const QImage bitmap = canvas.grab().toImage();
+  click(canvas, QPointF(60, 40));
+  return expect(!bitmap.isNull(), "draw a deep scan") &&
+         expect(selection == leaf, "select the leaf of a deep scan");
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
-  return testPixelSelection() ? 0 : 1;
+  bool ok = testPixelSelection();
+  ok &= testDeepTree();
+  return ok ? 0 : 1;
 }
