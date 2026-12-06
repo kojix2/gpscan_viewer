@@ -6,6 +6,9 @@ on:
       - 'v*'
   workflow_dispatch:
 
+permissions:
+  contents: read
+
 jobs:
   build-linux:
     name: Build on Linux
@@ -17,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt install -y cmake g++ qt6-base-dev zlib1g-dev rpm
+          sudo apt install -y cmake g++ qt6-base-dev zlib1g-dev dpkg-dev rpm
 
       - name: Configure CMake
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -29,19 +32,21 @@ jobs:
         run: ctest --test-dir build --output-on-failure
 
       - name: Create packages
-        run: cmake --install build --prefix build/install && cd build && cpack
+        run: cpack --config build/CPackConfig.cmake -B build
 
       - name: Upload DEB artifact
         uses: actions/upload-artifact@v7
         with:
           name: linux-deb
-          path: build/gpscan_viewer-*.deb
+          path: build/gpscan-viewer_*.deb
+          if-no-files-found: error
 
       - name: Upload RPM artifact
         uses: actions/upload-artifact@v7
         with:
           name: linux-rpm
           path: build/gpscan_viewer-*.rpm
+          if-no-files-found: error
 
   build-macos:
     name: Build on macOS
@@ -52,7 +57,7 @@ jobs:
 
       - name: Install dependencies
         run: |
-          brew install cmake qt6 zlib
+          brew install cmake qt
 
       - name: Configure CMake
         run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
@@ -66,60 +71,40 @@ jobs:
       - name: Create app bundle
         run: |
           cmake --install build --prefix build/install
-          mkdir -p build/dist/gpscan_viewer.app/Contents/MacOS
-          mkdir -p build/dist/gpscan_viewer.app/Contents/Resources
-          cp build/install/bin/gpscan_viewer build/dist/gpscan_viewer.app/Contents/MacOS/
-          cat > build/dist/gpscan_viewer.app/Contents/Info.plist << 'EOF'
-          <?xml version="1.0" encoding="UTF-8"?>
-          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
-          <plist version="1.0">
-          <dict>
-              <key>CFBundleDevelopmentRegion</key>
-              <string>en</string>
-              <key>CFBundleExecutable</key>
-              <string>gpscan_viewer</string>
-              <key>CFBundleIdentifier</key>
-              <string>com.github.kojix2.gpscan-viewer</string>
-              <key>CFBundleInfoDictionaryVersion</key>
-              <string>6.0</string>
-              <key>CFBundleName</key>
-              <string>gpscan_viewer</string>
-              <key>CFBundlePackageType</key>
-              <string>APPL</string>
-              <key>CFBundleShortVersionString</key>
-              <string>0.1.0</string>
-              <key>CFBundleVersion</key>
-              <string>1</string>
-          </dict>
-          </plist>
-          EOF
-
-      - name: Create DMG
-        run: |
-          cd build/dist
-          hdiutil create -volname "gpscan_viewer" -srcfolder . -ov -format UDZO gpscan_viewer.dmg
-          mv gpscan_viewer.dmg ../
+          test -d build/install/gpscan_viewer.app/Contents/Frameworks/QtCore.framework
+          test -f build/install/gpscan_viewer.app/Contents/PlugIns/platforms/libqcocoa.dylib
+          mkdir -p build/dist
+          ditto build/install/gpscan_viewer.app build/dist/gpscan_viewer.app
+          hdiutil create -volname gpscan_viewer -srcfolder build/dist -ov -format UDZO build/gpscan_viewer.dmg
 
       - name: Upload macOS artifact
         uses: actions/upload-artifact@v7
         with:
           name: macos-dmg
           path: build/gpscan_viewer.dmg
+          if-no-files-found: error
 
   build-windows:
     name: Build on Windows
-    runs-on: windows-latest
+    runs-on: windows-2022
 
     steps:
       - uses: actions/checkout@v7
 
-      - name: Install dependencies
-        run: |
-          choco install cmake -y
-          choco install qt6 -y
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+
+      - name: Install zlib
+        run: vcpkg install zlib:x64-windows-static-md
 
       - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
 
       - name: Build
         run: cmake --build build --config Release
@@ -130,21 +115,28 @@ jobs:
       - name: Create distribution
         run: |
           cmake --install build --prefix build/install --config Release
-          mkdir build/dist
-          copy build/install/bin/gpscan_viewer.exe build/dist/
-          copy COPYING.txt build/dist/
-          copy README.md build/dist/
-          Compress-Archive -Path build/dist -DestinationPath build/gpscan_viewer-windows.zip
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          if (!(Test-Path build/install/bin/Qt6Widgets.dll)) {
+            throw "Qt Widgets runtime is missing"
+          }
+          if (!(Get-ChildItem build/install -Recurse -Filter qwindows.dll)) {
+            throw "Qt Windows platform plugin is missing"
+          }
+          Compress-Archive -Path build/install/* -DestinationPath build/gpscan_viewer-windows.zip
 
       - name: Upload Windows artifact
         uses: actions/upload-artifact@v7
         with:
           name: windows-zip
           path: build/gpscan_viewer-windows.zip
+          if-no-files-found: error
 
   create-release:
     name: Create Release
+    if: github.ref_type == 'tag'
     needs: [build-linux, build-macos, build-windows]
+    permissions:
+      contents: write
     runs-on: ubuntu-latest
 
     steps:
@@ -160,12 +152,13 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            linux-deb/gpscan_viewer-*.deb
+            linux-deb/gpscan-viewer_*.deb
             linux-rpm/gpscan_viewer-*.rpm
             macos-dmg/gpscan_viewer.dmg
             windows-zip/gpscan_viewer-windows.zip
           draft: false
           prerelease: false
           generate_release_notes: true
+          fail_on_unmatched_files: true
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

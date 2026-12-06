@@ -56,6 +56,8 @@ cmake --build build
 ./build/gpscan_viewer
 ```
 
+On macOS, use `open build/gpscan_viewer.app`.
+
 ## Test
 
 ```bash
@@ -69,10 +71,12 @@ ctest --test-dir build
 ```bash
 cmake -S . -B build
 cmake --build build
-cpack --config build/CPackConfig.cmake
+cpack --config build/CPackConfig.cmake -B build
 ```
 
 Packages are created under `build/` (e.g., `build/*.deb`, `build/*.rpm`).
+Building the DEB needs `dpkg-shlibdeps` (from `dpkg-dev` on Debian/Ubuntu).
+The RPM needs `rpmbuild`.
 
 Update metadata in [CMakeLists.txt](CMakeLists.txt):
 

@@ -33,9 +33,25 @@ target_compile_definitions(gpscan_viewer PRIVATE
 
 target_link_libraries(gpscan_viewer PRIVATE Qt6::Widgets ZLIB::ZLIB)
 
+if(APPLE)
+  set_target_properties(gpscan_viewer PROPERTIES
+    MACOSX_BUNDLE TRUE
+    MACOSX_BUNDLE_GUI_IDENTIFIER "com.github.kojix2.gpscan-viewer"
+    MACOSX_BUNDLE_BUNDLE_NAME "GPScan Viewer"
+    MACOSX_BUNDLE_BUNDLE_VERSION "${PROJECT_VERSION}"
+    MACOSX_BUNDLE_SHORT_VERSION_STRING "${PROJECT_VERSION}"
+  )
+endif()
+
 install(TARGETS gpscan_viewer
+  BUNDLE DESTINATION .
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
+
+if((APPLE OR WIN32) AND COMMAND qt_generate_deploy_app_script)
+  qt_generate_deploy_app_script(TARGET gpscan_viewer OUTPUT_SCRIPT deploy_script)
+  install(SCRIPT "${deploy_script}")
+endif()
 
 install(FILES resources/sample.xml
   DESTINATION ${CMAKE_INSTALL_DATADIR}/gpscan_viewer
@@ -94,8 +110,11 @@ set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/COPYING.txt")
 set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Viewer for GrandPerspective-compatible scan XML files")
 set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
 set(CPACK_GENERATOR "DEB;RPM")
+set(CPACK_DEBIAN_PACKAGE_NAME "gpscan-viewer")
 set(CPACK_DEBIAN_PACKAGE_MAINTAINER "maintainer@example.com")
 set(CPACK_DEBIAN_PACKAGE_RELEASE "1")
+set(CPACK_DEBIAN_PACKAGE_SHLIBDEPS ON)
+set(CPACK_DEBIAN_PACKAGE_DEPENDS "qt6-qpa-plugins")
 
 # CPack may not have access to dpkg on non-Debian systems.
 # Provide a reasonable default architecture mapping.
