@@ -3,10 +3,12 @@
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QXmlStreamReader>
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <limits>
 
 #include <zlib.h>
@@ -99,6 +101,49 @@ private:
   bool sourceEof = false;
   bool finished = false;
   bool failed = false;
+};
+
+// gpscan writes an XML 1.1 declaration, but its ordinary scan content fits
+// XML 1.0. Adapt just the declaration and let Qt validate the rest as before.
+class ScanXmlDevice final : public QIODevice {
+public:
+  explicit ScanXmlDevice(QIODevice &source) : source(source) {
+    const QByteArray header = source.peek(1024);
+    static const QRegularExpression version11(QStringLiteral(
+        R"xml(\A(?:\xEF\xBB\xBF)?<\?xml[ \t\r\n]+version[ \t\r\n]*=[ \t\r\n]*(['"])1\.(1)\1(?=[ \t\r\n]|\?>))xml"));
+    const auto match = version11.match(QString::fromLatin1(header));
+    if (match.hasMatch()) {
+      const auto count = match.capturedEnd(2);
+      prefix = source.read(count);
+      if (prefix.size() == count) {
+        prefix[count - 1] = '0';
+      }
+    }
+    open(QIODevice::ReadOnly);
+  }
+
+  bool isSequential() const override { return true; }
+
+protected:
+  qint64 readData(char *data, qint64 maxSize) override {
+    const auto count = std::min<qint64>(maxSize, prefix.size() - prefixOffset);
+    if (count > 0) {
+      std::memcpy(data, prefix.constData() + prefixOffset, count);
+      prefixOffset += count;
+    }
+    if (count == maxSize) {
+      return count;
+    }
+    const auto read = source.read(data + count, maxSize - count);
+    return read < 0 && count == 0 ? -1 : count + std::max<qint64>(0, read);
+  }
+
+  qint64 writeData(const char *, qint64) override { return -1; }
+
+private:
+  QIODevice &source;
+  QByteArray prefix;
+  qsizetype prefixOffset = 0;
 };
 
 TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
@@ -256,8 +301,9 @@ std::shared_ptr<TreeModel> TreeReader::readFromFile(const QString &path,
     }
   }
 
-  QIODevice *input = gzip ? static_cast<QIODevice *>(gzip.get()) : &file;
-  QXmlStreamReader xml(input);
+  QIODevice &input = gzip ? static_cast<QIODevice &>(*gzip) : file;
+  ScanXmlDevice scan(input);
+  QXmlStreamReader xml(&scan);
   auto model = std::make_shared<TreeModel>();
   readDocument(xml, *model);
 

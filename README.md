@@ -9,6 +9,10 @@
 - Works with XML produced by [gpscan](https://github.com/kojix2/gpscan)
 - License: GPL (see [COPYING.txt](COPYING.txt))
 
+The viewer accepts plain XML and gzip-compressed scan files. For UTF-8 files
+with an XML 1.1 declaration (as emitted by gpscan), the contents must also be
+valid XML 1.0.
+
 ## Dependencies
 
 ### Ubuntu / Debian

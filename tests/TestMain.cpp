@@ -208,6 +208,31 @@ QByteArray scanXml(const QByteArray &tree, const QByteArray &scanAttributes = {}
          tree + "</ScanInfo></GrandPerspectiveScanDump>";
 }
 
+bool testGpscanXml11() {
+  QTemporaryDir dir;
+  if (!dir.isValid()) {
+    return expectTrue(false, "temporary directory valid");
+  }
+
+  const QByteArray tree = scanXml(
+      "<Folder name=\"project dir\"><File name=\"a &amp; b.txt\" size=\"42\"/></Folder>",
+      "volumePath=\"/media\"");
+  const QByteArray declaration = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>";
+  QString error;
+  auto read = [&](const QByteArray &data) {
+    return TreeReader::readFromFile(writeTempFile(dir, "gpscan-output", data), &error);
+  };
+  const auto model = read(gzipCompress(declaration + "\n" + tree));
+  bool ok = expectTrue(model && model->root()->name == "/media/project dir" &&
+                           model->root()->children.first()->name == "a & b.txt",
+                       "open the XML 1.1 format emitted by gpscan");
+  ok &= expectTrue(read("\xef\xbb\xbf<?xml\nversion = '1.1'?>" + tree) != nullptr,
+                   "read an XML 1.1 declaration with BOM and single quotes");
+  ok &= expectTrue(!read("<?xml version=\"1.2\"?>" + tree),
+                   "do not silently accept unknown XML versions");
+  return ok;
+}
+
 bool testTreeReaderValidation() {
   QTemporaryDir dir;
   if (!dir.isValid()) {
@@ -340,6 +365,7 @@ int main(int argc, char **argv) {
   ok &= testTreeLayout();
   ok &= testTreeReaderXml();
   ok &= testTreeReaderGzip();
+  ok &= testGpscanXml11();
   ok &= testTreeReaderValidation();
   ok &= testFormatSize();
   ok &= testBuildFullPath();
