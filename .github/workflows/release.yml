@@ -48,49 +48,13 @@ jobs:
           path: build/gpscan_viewer-*.rpm
           if-no-files-found: error
 
-  build-macos:
-    name: Build on macOS
-    runs-on: macos-latest
-
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install dependencies
-        run: |
-          brew install cmake qt
-
-      - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-
-      - name: Build
-        run: cmake --build build
-
-      - name: Run tests
-        run: ctest --test-dir build --output-on-failure
-
-      - name: Create app bundle
-        run: |
-          cmake --install build --prefix build/install
-          test -d build/install/gpscan_viewer.app/Contents/Frameworks/QtCore.framework
-          test -f build/install/gpscan_viewer.app/Contents/PlugIns/platforms/libqcocoa.dylib
-          mkdir -p build/dist
-          ditto build/install/gpscan_viewer.app build/dist/gpscan_viewer.app
-          hdiutil create -volname gpscan_viewer -srcfolder build/dist -ov -format UDZO build/gpscan_viewer.dmg
-
-      - name: Upload macOS artifact
-        uses: actions/upload-artifact@v7
-        with:
-          name: macos-dmg
-          path: build/gpscan_viewer.dmg
-          if-no-files-found: error
-
   build-windows:
     uses: ./.github/workflows/windows.yml
 
   create-release:
     name: Create Release
     if: github.ref_type == 'tag'
-    needs: [build-linux, build-macos, build-windows]
+    needs: [build-linux, build-windows]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -110,7 +74,6 @@ jobs:
           files: |
             linux-deb/gpscan-viewer_*.deb
             linux-rpm/gpscan_viewer-*.rpm
-            macos-dmg/gpscan_viewer.dmg
             windows-zip/gpscan_viewer-windows.zip
           draft: false
           prerelease: false
