@@ -3,15 +3,12 @@
 [![Build](https://github.com/kojix2/gpscan_viewer/actions/workflows/build.yml/badge.svg)](https://github.com/kojix2/gpscan_viewer/actions/workflows/build.yml)
 [![Lines of Code](https://img.shields.io/endpoint?url=https%3A%2F%2Ftokei.kojix2.net%2Fbadge%2Fgithub%2Fkojix2%2Fgpscan_viewer%2Flines)](https://tokei.kojix2.net/github/kojix2/gpscan_viewer)
 
+A viewer for GrandPerspective-compatible scans on Linux and Windows.
+On macOS, I recommend the original [GrandPerspective](https://grandperspectiv.sourceforge.net/).
+
 ![Screenshot](https://raw.githubusercontent.com/kojix2/gpscan_viewer/screenshot/root.png)
 
-- Unofficial Qt viewer for [GrandPerspective](https://grandperspectiv.sourceforge.net/) compatible scan XML files
-- Works with XML produced by [gpscan](https://github.com/kojix2/gpscan)
-- License: GPL (see [COPYING.txt](COPYING.txt))
-
-The viewer accepts plain XML and gzip-compressed scan files. For UTF-8 files
-with an XML 1.1 declaration (as emitted by gpscan), the contents must also be
-valid XML 1.0.
+Works with XML produced by [gpscan](https://github.com/kojix2/gpscan)
 
 ## Installation
 
