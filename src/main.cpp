@@ -54,7 +54,8 @@ int main(int argc, char *argv[]) {
   parser.process(app);
   const QStringList positionalArgs = parser.positionalArguments();
   if (positionalArgs.size() > 1) {
-    QTextStream(stderr) << QObject::tr("Expected at most one scan file.") << Qt::endl;
+    QTextStream(stderr) << QObject::tr("Expected at most one scan file.")
+                        << Qt::endl;
     return 2;
   }
 

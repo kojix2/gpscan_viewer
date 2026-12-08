@@ -44,10 +44,13 @@ protected:
 
     while (!failed && !finished && stream.avail_out > 0) {
       if (stream.avail_in == 0) {
-        const auto n = sourceEof ? 0 : source.read(
-            reinterpret_cast<char *>(input.data()), input.size());
+        const auto n = sourceEof
+                           ? 0
+                           : source.read(reinterpret_cast<char *>(input.data()),
+                                         input.size());
         if (n < 0) {
-          fail(QObject::tr("Failed to read gzip data: %1").arg(source.errorString()));
+          fail(QObject::tr("Failed to read gzip data: %1")
+                   .arg(source.errorString()));
           break;
         }
         if (n == 0) {
@@ -153,14 +156,16 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
   QString name = attrs.value(QLatin1String("name")).toString();
   const QString &pathStyleSource = volumePath.isEmpty() ? name : volumePath;
   const bool posixRoot = !parent && pathStyleSource.startsWith(u'/') &&
-                        !pathStyleSource.startsWith(QLatin1String("//"));
+                         !pathStyleSource.startsWith(QLatin1String("//"));
   if (!parent && !volumePath.isEmpty()) {
     const QString volume =
         posixRoot ? volumePath : QDir::fromNativeSeparators(volumePath);
     if (name.isEmpty() || name == QLatin1String("/")) {
       name = volume;
-    } else if (!(posixRoot ? name.startsWith(u'/') : QDir::isAbsolutePath(name))) {
-      const QString separator = volume.endsWith(u'/') ? QString() : QStringLiteral("/");
+    } else if (!(posixRoot ? name.startsWith(u'/')
+                           : QDir::isAbsolutePath(name))) {
+      const QString separator =
+          volume.endsWith(u'/') ? QString() : QStringLiteral("/");
       name = volume + separator + name;
     }
   }
@@ -190,7 +195,8 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
 }
 
 void readScanInfo(QXmlStreamReader &xml, TreeModel &model) {
-  if (xml.attributes().value(QLatin1String("fileSizeMeasure"))
+  if (xml.attributes()
+          .value(QLatin1String("fileSizeMeasure"))
           .compare(QLatin1String("tally"), Qt::CaseInsensitive) == 0) {
     model.setSizeMeasure(TreeModel::SizeMeasure::FileCount);
   }
@@ -207,7 +213,8 @@ void readScanInfo(QXmlStreamReader &xml, TreeModel &model) {
       continue;
     }
     if (model.root()) {
-      xml.raiseError(QObject::tr("The scan contains more than one root folder."));
+      xml.raiseError(
+          QObject::tr("The scan contains more than one root folder."));
       return;
     }
 
@@ -238,7 +245,8 @@ void readScanInfo(QXmlStreamReader &xml, TreeModel &model) {
       if (child->isDir) {
         folders.push_back(child);
       } else if (xml.readNextStartElement()) {
-        xml.raiseError(QObject::tr("A File element cannot contain other elements."));
+        xml.raiseError(
+            QObject::tr("A File element cannot contain other elements."));
         return;
       }
     }
@@ -259,7 +267,8 @@ void readDocument(QXmlStreamReader &xml, TreeModel &model) {
     if (xml.name() != QLatin1String("ScanInfo")) {
       xml.skipCurrentElement();
     } else if (seenScanInfo) {
-      xml.raiseError(QObject::tr("The document contains multiple ScanInfo elements."));
+      xml.raiseError(
+          QObject::tr("The document contains multiple ScanInfo elements."));
       return;
     } else {
       seenScanInfo = true;

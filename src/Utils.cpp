@@ -66,7 +66,8 @@ QString buildFullPath(const TreeNode *node) {
     return root->name;
   }
 
-  QString path = root->posixRoot ? root->name : QDir::fromNativeSeparators(root->name);
+  QString path =
+      root->posixRoot ? root->name : QDir::fromNativeSeparators(root->name);
   if (!path.endsWith(u'/')) {
     path += u'/';
   }

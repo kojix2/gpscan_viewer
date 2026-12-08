@@ -183,7 +183,8 @@ void TreeLayout::layout(TreeNode *root, const QRectF &bounds) {
     TreeNode *node = pending.takeLast();
     layoutNode(node, pending);
 
-    // Mirror both axes without changing the unmirrored bounds of pending children.
+    // Mirror both axes without changing the unmirrored bounds of pending
+    // children.
     if (!node->rect.isEmpty()) {
       const QRectF r = node->rect;
       node->rect.moveTo(bounds.left() + (bounds.right() - r.right()),

@@ -30,7 +30,7 @@ QVector<QColor> rainbowPalette(int count) {
 
   for (int i = 0; i < n; ++i) {
     const double hue = static_cast<double>(i) / static_cast<double>(n);
-    colors.push_back(QColor::fromHsvF(hue, 0.85, 0.9));
+    colors.push_back(QColor::fromHsvF(static_cast<float>(hue), 0.85f, 0.9f));
   }
 
   return colors;

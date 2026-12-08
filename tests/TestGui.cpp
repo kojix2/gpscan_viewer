@@ -75,9 +75,11 @@ bool testPixelSelection() {
   const QImage beforeHover = canvas.grab().toImage();
   canvas.setColorMappingMode(CanvasWidget::ColorMappingMode::Level);
   const QImage levelColor = canvas.grab().toImage();
-  bool ok = expect(levelColor != beforeHover, "changing the color mapping repaints");
+  bool ok =
+      expect(levelColor != beforeHover, "changing the color mapping repaints");
   canvas.setPaletteName("Rainbow");
-  ok &= expect(levelColor != canvas.grab().toImage(), "changing the palette repaints");
+  ok &= expect(levelColor != canvas.grab().toImage(),
+               "changing the palette repaints");
   canvas.setColorMappingMode(CanvasWidget::ColorMappingMode::Extension);
   canvas.setPaletteName({});
   const QImage beforeTooltip = canvas.grab().toImage();
@@ -86,7 +88,8 @@ bool testPixelSelection() {
   QApplication::sendEvent(&canvas, &tooltip);
   ok &= expect(QToolTip::text().contains("&lt;thin&gt;"),
                "show filenames as literal tooltip text");
-  ok &= expect(beforeTooltip != canvas.grab().toImage(), "hover adds a highlight");
+  ok &= expect(beforeTooltip != canvas.grab().toImage(),
+               "hover adds a highlight");
   QEvent leave(QEvent::Leave);
   QApplication::sendEvent(&canvas, &leave);
   ok &= expect(beforeTooltip == canvas.grab().toImage(),
@@ -103,7 +106,8 @@ bool testPixelSelection() {
   canvas.resize(40, 100);
   QApplication::processEvents();
   click(canvas, QPointF(20, 0));
-  ok &= expect(selection == thin, "topmost pixel selects the top tile after resize");
+  ok &= expect(selection == thin,
+               "topmost pixel selects the top tile after resize");
   click(canvas, QPointF(20, 1));
   ok &= expect(selection == large, "next row selects the adjacent tile");
 
@@ -177,7 +181,8 @@ bool testViewerWindow() {
       "<GrandPerspectiveScanDump><ScanInfo><Folder name=\"scan\">";
   const QByteArray trailer = "</Folder></ScanInfo></GrandPerspectiveScanDump>";
   if (!expect(writeFile(scan, header + "<File name=\"old.txt\" size=\"42\"/>" +
-                                 trailer), "create a scan to drop")) {
+                                  trailer),
+              "create a scan to drop")) {
     return false;
   }
   const QPoint dropPosition = window.centralWidget()->geometry().center();
@@ -210,14 +215,17 @@ bool testViewerWindow() {
   ok &= expect(writeFile(scan, "<bad>"), "write a malformed scan to reload");
   QTimer timer;
   timer.setSingleShot(true);
-  const auto errorObserver = QObject::connect(&timer, &QTimer::timeout, &window, [&] {
-    auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-    ok &= expect(box && box->textFormat() == Qt::PlainText, "display a plain-text error");
-    if (box) {
-      ok &= saveScreenshot(*box, "reload-error");
-      box->button(QMessageBox::Ok)->click();
-    }
-  });
+  const auto errorObserver =
+      QObject::connect(&timer, &QTimer::timeout, &window, [&] {
+        auto *box =
+            qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        ok &= expect(box && box->textFormat() == Qt::PlainText,
+                     "display a plain-text error");
+        if (box) {
+          ok &= saveScreenshot(*box, "reload-error");
+          box->button(QMessageBox::Ok)->click();
+        }
+      });
   timer.start(0);
   QMetaObject::invokeMethod(&window, "reloadFile");
   timer.stop();
@@ -225,7 +233,8 @@ bool testViewerWindow() {
   ok &= expect(window.statusBar()->currentMessage() == "scan/old.txt | 42 B",
                "failed reload preserves the previous selection");
   ok &= expect(writeFile(scan, header + "<File name=\"new.txt\" size=\"99\"/>" +
-                                   trailer), "write a valid replacement scan");
+                                   trailer),
+               "write a valid replacement scan");
   QMetaObject::invokeMethod(&window, "reloadFile");
   click(*canvas, canvas->rect().center());
   ok &= expect(window.statusBar()->currentMessage() == "scan/new.txt | 99 B",
@@ -237,7 +246,8 @@ bool testViewerWindow() {
   QMetaObject::invokeMethod(&window, "reloadFile");
   const QPoint center = canvas->rect().center();
   click(*canvas, center);
-  ok &= expect(window.statusBar()->currentMessage() == "scan/counted.txt | 1 file",
+  ok &= expect(window.statusBar()->currentMessage() ==
+                   "scan/counted.txt | 1 file",
                "tally status bar shows a count, not a byte size");
   ok &= saveScreenshot(window, "tally-selection");
   QHelpEvent tooltip(QEvent::ToolTip, center, canvas->mapToGlobal(center));
@@ -248,16 +258,20 @@ bool testViewerWindow() {
   const QString disposable = dir.filePath("delete-me.txt");
   ok &= expect(writeFile(disposable, "fixture"), "create a disposable file");
   for (auto response : {QMessageBox::Cancel, QMessageBox::Yes}) {
-    const auto observer = QObject::connect(&timer, &QTimer::timeout, &window, [&] {
-      auto *box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
-      ok &= expect(box && box->defaultButton() == box->button(QMessageBox::Cancel),
-                   "deletion defaults to Cancel");
-      if (box) {
-        box->button(response)->click();
-      }
-    });
+    const auto observer =
+        QObject::connect(&timer, &QTimer::timeout, &window, [&] {
+          auto *box =
+              qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+          ok &= expect(box && box->defaultButton() ==
+                                  box->button(QMessageBox::Cancel),
+                       "deletion defaults to Cancel");
+          if (box) {
+            box->button(response)->click();
+          }
+        });
     timer.start(0);
-    QMetaObject::invokeMethod(&window, "deletePath", Q_ARG(QString, disposable));
+    QMetaObject::invokeMethod(&window, "deletePath",
+                              Q_ARG(QString, disposable));
     timer.stop();
     QObject::disconnect(observer);
     ok &= expect(QFile::exists(disposable) == (response == QMessageBox::Cancel),

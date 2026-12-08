@@ -33,8 +33,8 @@ namespace {
 
 QString droppedScanPath(const QDropEvent &event) {
   const auto urls = event.mimeData()->urls();
-  if (!event.possibleActions().testFlag(Qt::CopyAction) ||
-      urls.size() != 1 || !urls.first().isLocalFile()) {
+  if (!event.possibleActions().testFlag(Qt::CopyAction) || urls.size() != 1 ||
+      !urls.first().isLocalFile()) {
     return {};
   }
 

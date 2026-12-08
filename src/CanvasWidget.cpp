@@ -186,10 +186,12 @@ bool CanvasWidget::event(QEvent *event) {
     setHoveredNode(node);
     if (node) {
       // Explicit markup with escaped text keeps literal filenames literal.
-      const QString tip = QStringLiteral("<div style='white-space: pre'>%1<br>%2</div>")
-                              .arg(Utils::buildFullPath(node).toHtmlEscaped(),
-                                   displaySize(node));
-      QToolTip::showText(helpEvent->globalPos(), tip, this, pixelRect(node->rect));
+      const QString tip =
+          QStringLiteral("<div style='white-space: pre'>%1<br>%2</div>")
+              .arg(Utils::buildFullPath(node).toHtmlEscaped(),
+                   displaySize(node));
+      QToolTip::showText(helpEvent->globalPos(), tip, this,
+                         pixelRect(node->rect));
     } else {
       event->ignore();
     }
@@ -245,7 +247,8 @@ void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
   QAction *deleteAction = menu.addAction(tr("Delete"));
 
   openAction->setEnabled(!localPath.isEmpty() && info.exists());
-  revealAction->setEnabled(!revealPath.isEmpty() && QFileInfo(revealPath).isDir());
+  revealAction->setEnabled(!revealPath.isEmpty() &&
+                           QFileInfo(revealPath).isDir());
   deleteAction->setEnabled(Utils::canDeleteLocalPath(info));
 
   connect(openAction, &QAction::triggered, this, [localPath]() {
@@ -259,9 +262,8 @@ void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
       clipboard->setText(fullPath);
     }
   });
-  connect(deleteAction, &QAction::triggered, this, [this, localPath]() {
-    emit requestDeletePath(localPath);
-  });
+  connect(deleteAction, &QAction::triggered, this,
+          [this, localPath]() { emit requestDeletePath(localPath); });
 
   menu.exec(globalPos);
 }
@@ -280,7 +282,8 @@ void CanvasWidget::invalidateTreemap() {
 }
 
 void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
-                                 const QRect &pixels, const Gradient &gradientColors) {
+                                 const QRect &pixels,
+                                 const Gradient &gradientColors) {
   const int x0 = pixels.x();
   const int y0 = image.height() - pixels.y() - pixels.height();
   const int rectWidth = pixels.width();
@@ -289,14 +292,14 @@ void CanvasWidget::drawBevelRect(QImage &image, const QRectF &rect,
   const int imgWidth = image.width();
   const int imgHeight = image.height();
 
-  QRgb *data = reinterpret_cast<QRgb *>(image.bits());
+  auto *imagePixels = reinterpret_cast<QRgb *>(image.bits());
   const int stride = image.bytesPerLine() / static_cast<int>(sizeof(QRgb));
 
   auto setPixel = [&](int x, int y, QRgb color) {
     if (x < 0 || x >= imgWidth || y < 0 || y >= imgHeight) {
       return;
     }
-    data[qsizetype(y) * stride + x] = color;
+    imagePixels[qsizetype(y) * stride + x] = color;
   };
 
   // Horizontal lines: upper-left triangle

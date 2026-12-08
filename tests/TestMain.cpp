@@ -182,7 +182,8 @@ bool testTreeReaderGzip() {
   ok &= expectTrue(read(members) != nullptr, "read XML across gzip members");
   ok &= expectTrue(!read(members.chopped(1)) && error.contains("gzip"),
                    "reject truncated final gzip member");
-  ok &= expectTrue(!read(compressed + "trailing garbage") && error.contains("gzip"),
+  ok &= expectTrue(!read(compressed + "trailing garbage") &&
+                       error.contains("gzip"),
                    "reject trailing non-gzip data");
   ok &= expectTrue(!read(compressed + gzipCompress("<Other/>")) &&
                        error.contains("XML"),
@@ -203,9 +204,10 @@ bool testTreeReaderGzip() {
   return ok;
 }
 
-QByteArray scanXml(const QByteArray &tree, const QByteArray &scanAttributes = {}) {
-  return "<GrandPerspectiveScanDump><ScanInfo " + scanAttributes + ">" +
-         tree + "</ScanInfo></GrandPerspectiveScanDump>";
+QByteArray scanXml(const QByteArray &tree,
+                   const QByteArray &scanAttributes = {}) {
+  return "<GrandPerspectiveScanDump><ScanInfo " + scanAttributes + ">" + tree +
+         "</ScanInfo></GrandPerspectiveScanDump>";
 }
 
 bool testGpscanXml11() {
@@ -214,20 +216,22 @@ bool testGpscanXml11() {
     return expectTrue(false, "temporary directory valid");
   }
 
-  const QByteArray tree = scanXml(
-      "<Folder name=\"project dir\"><File name=\"a &amp; b.txt\" size=\"42\"/></Folder>",
-      "volumePath=\"/media\"");
+  const QByteArray tree = scanXml("<Folder name=\"project dir\"><File name=\"a "
+                                  "&amp; b.txt\" size=\"42\"/></Folder>",
+                                  "volumePath=\"/media\"");
   const QByteArray declaration = "<?xml version=\"1.1\" encoding=\"UTF-8\"?>";
   QString error;
   auto read = [&](const QByteArray &data) {
-    return TreeReader::readFromFile(writeTempFile(dir, "gpscan-output", data), &error);
+    return TreeReader::readFromFile(writeTempFile(dir, "gpscan-output", data),
+                                    &error);
   };
   const auto model = read(gzipCompress(declaration + "\n" + tree));
   bool ok = expectTrue(model && model->root()->name == "/media/project dir" &&
                            model->root()->children.first()->name == "a & b.txt",
                        "open the XML 1.1 format emitted by gpscan");
-  ok &= expectTrue(read("\xef\xbb\xbf<?xml\nversion = '1.1'?>" + tree) != nullptr,
-                   "read an XML 1.1 declaration with BOM and single quotes");
+  ok &=
+      expectTrue(read("\xef\xbb\xbf<?xml\nversion = '1.1'?>" + tree) != nullptr,
+                 "read an XML 1.1 declaration with BOM and single quotes");
   ok &= expectTrue(!read("<?xml version=\"1.2\"?>" + tree),
                    "do not silently accept unknown XML versions");
 
@@ -237,22 +241,26 @@ bool testGpscanXml11() {
   const QByteArray linuxXml = declaration + linuxTree;
   for (const auto &data : {linuxXml, gzipCompress(linuxXml)}) {
     const auto scan = read(data);
-    if (!expectTrue(scan != nullptr, "open a Linux scan in XML and gzip formats")) {
+    if (!expectTrue(scan != nullptr,
+                    "open a Linux scan in XML and gzip formats")) {
       ok = false;
       continue;
     }
     const auto *file = scan->root()->children.first();
-    ok &= expectTrue(Utils::buildFullPath(file) ==
-                         QStringLiteral("/mnt/archive/C:\\data/report:\u65E5.txt"),
-                     "preserve Linux filenames and volume-relative paths");
+    ok &= expectTrue(
+        Utils::buildFullPath(file) ==
+            QStringLiteral("/mnt/archive/C:\\data/report:\u65E5.txt"),
+        "preserve Linux filenames and volume-relative paths");
   }
 #ifdef Q_OS_WIN
   const auto posixDoubleSlash = read(scanXml(
       R"(<Folder name="//server/share"><File name="report.txt" size="42"/></Folder>)",
       "volumePath=\"/\""));
-  ok &= expectTrue(posixDoubleSlash &&
-                       Utils::localPath(posixDoubleSlash->root()->children.first()).isEmpty(),
-                   "POSIX scan paths do not enable Windows filesystem actions");
+  ok &= expectTrue(
+      posixDoubleSlash &&
+          Utils::localPath(posixDoubleSlash->root()->children.first())
+              .isEmpty(),
+      "POSIX scan paths do not enable Windows filesystem actions");
 #endif
   return ok;
 }
@@ -264,23 +272,28 @@ bool testTreeReaderValidation() {
   }
 
   auto read = [&](const QByteArray &data, QString *error) {
-    return TreeReader::readFromFile(writeTempFile(dir, "scan.xml", data), error);
+    return TreeReader::readFromFile(writeTempFile(dir, "scan.xml", data),
+                                    error);
   };
   const QVector<QByteArray> invalid = {
       "<Other><Folder name=\"folder\"/></Other>",
-      "<GrandPerspectiveScanDump><Folder name=\"folder\"/></GrandPerspectiveScanDump>",
+      "<GrandPerspectiveScanDump><Folder "
+      "name=\"folder\"/></GrandPerspectiveScanDump>",
       "<GrandPerspectiveScanDump><ScanInfo><Folder name=\"a\"/></ScanInfo>"
       "<ScanInfo><Folder name=\"b\"/></ScanInfo></GrandPerspectiveScanDump>",
       scanXml("<Folder name=\"a\"/><Folder name=\"b\"/>"),
       scanXml("<File name=\"a\" size=\"1\"/>"),
-      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"1\"><Folder name=\"c\"/>"
-              "</File></Folder>"),
+      scanXml(
+          "<Folder name=\"a\"><File name=\"b\" size=\"1\"><Folder name=\"c\"/>"
+          "</File></Folder>"),
       scanXml("<Folder name=\"a\"><File name=\"b\"/></Folder>"),
       scanXml("<Folder name=\"a\"><File size=\"1\"/></Folder>"),
       scanXml("<Folder name=\"a\"><File name=\"b\" size=\"-1\"/></Folder>"),
-      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"18446744073709551616\"/></Folder>"),
-      scanXml("<Folder name=\"a\"><File name=\"b\" size=\"18446744073709551615\"/>"
-              "<File name=\"c\" size=\"1\"/></Folder>"),
+      scanXml("<Folder name=\"a\"><File name=\"b\" "
+              "size=\"18446744073709551616\"/></Folder>"),
+      scanXml(
+          "<Folder name=\"a\"><File name=\"b\" size=\"18446744073709551615\"/>"
+          "<File name=\"c\" size=\"1\"/></Folder>"),
       scanXml("<Folder name=\"a\"><File name=\"b\" size=\"1\"></Folder>"),
       scanXml("<Folder name=\"a\"/>") + "<Extra/>",
   };
@@ -299,14 +312,19 @@ bool testTreeReaderValidation() {
   const auto model = read(
       scanXml("<ScanComments><Folder name=\"metadata\"/></ScanComments>"
               "<Folder name=\" dir \"><File name=\"&lt;a&gt;\" size=\"0\"/>"
-              "<Folder name=\"subfolder\"><File name=\"b\" size=\"9\"/></Folder></Folder>",
-              "volumePath=\"/volume/\""), &error);
-  ok &= expectTrue(model && error.isEmpty(), "optional metadata and escaped names");
+              "<Folder name=\"subfolder\"><File name=\"b\" "
+              "size=\"9\"/></Folder></Folder>",
+              "volumePath=\"/volume/\""),
+      &error);
+  ok &= expectTrue(model && error.isEmpty(),
+                   "optional metadata and escaped names");
   if (model) {
     const auto *root = model->root();
-    ok &= expectTrue(root->name == "/volume/ dir ", "preserve whitespace in root path");
+    ok &= expectTrue(root->name == "/volume/ dir ",
+                     "preserve whitespace in root path");
     ok &= expectTrue(root->size == 9, "derive size from descendants");
-    ok &= expectTrue(root->children.size() == 2 && root->children.first()->name == "<a>",
+    ok &= expectTrue(root->children.size() == 2 &&
+                         root->children.first()->name == "<a>",
                      "metadata folder is not included in the scan tree");
   }
   const auto relative = read(scanXml("<Folder name=\"folder\"/>"), &error);
@@ -355,18 +373,23 @@ bool testBuildFullPath() {
   ok &= expectTrue(Utils::buildFullPath(file) == "C:/home/test.txt",
                    "avoid duplicate separator after a drive root");
   root->name = "relative";
-  ok &= expectTrue(Utils::localPath(file).isEmpty(), "relative scan is display-only");
+  ok &= expectTrue(Utils::localPath(file).isEmpty(),
+                   "relative scan is display-only");
   root->name = ":/resource";
-  ok &= expectTrue(Utils::localPath(file).isEmpty(), "Qt resources are not local files");
+  ok &= expectTrue(Utils::localPath(file).isEmpty(),
+                   "Qt resources are not local files");
 
   QTemporaryDir temp;
   root->name = temp.path();
-  ok &= expectTrue(temp.isValid() && Utils::localPath(file) == temp.filePath("home/test.txt"),
+  ok &= expectTrue(temp.isValid() &&
+                       Utils::localPath(file) == temp.filePath("home/test.txt"),
                    "absolute native paths are usable for local actions");
   home->name = "..";
-  ok &= expectTrue(Utils::localPath(file).isEmpty(), "reject non-name path components");
+  ok &= expectTrue(Utils::localPath(file).isEmpty(),
+                   "reject non-name path components");
   home->name = "another/folder";
-  ok &= expectTrue(Utils::localPath(file).isEmpty(), "reject nested names with separators");
+  ok &= expectTrue(Utils::localPath(file).isEmpty(),
+                   "reject nested names with separators");
 
   const QDir fsRoot = QDir::root();
   ok &= expectTrue(!Utils::canDeleteLocalPath(QFileInfo(fsRoot.absolutePath())),
