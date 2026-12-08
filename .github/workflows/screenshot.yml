@@ -24,7 +24,7 @@ jobs:
           sudo apt update
           sudo apt install -y \
             cmake g++ qt6-base-dev zlib1g-dev \
-            xvfb scrot
+            xvfb xauth openbox wmctrl imagemagick
 
       - name: Configure CMake
         run: cmake -S . -B build
@@ -46,28 +46,21 @@ jobs:
           sudo timeout 15m ./gpscan --quiet --force --output scan.gpscan /
           ls -lh scan.gpscan
 
-      - name: Render screenshot (headless)
+      - name: Prepare screenshot launcher
         run: |
-          # Start Xvfb with a virtual framebuffer
-          export DISPLAY=:99
-          Xvfb :99 -screen 0 880x600x24 &
-          xvfb_pid=$!
-          sleep 2
+          cat > build/screenshot-viewer <<'EOF'
+          #!/usr/bin/env bash
+          exec ./build/gpscan_viewer scan.gpscan
+          EOF
+          chmod +x build/screenshot-viewer
 
-          ./build/gpscan_viewer scan.gpscan &
-          viewer_pid=$!
-
-          # Wait for window to render
-          sleep 8
-
-          # Capture the entire virtual screen
-          scrot root.png
-
-          kill "$viewer_pid" >/dev/null 2>&1 || true
-          kill "$xvfb_pid" >/dev/null 2>&1 || true
-
-          test -s root.png
-          ls -lh root.png
+      - name: Capture viewer window
+        uses: kojix2/window-screenshot-action@6784554294d7a02b7e95101519173c708195c672
+        with:
+          os: ubuntu
+          app-names: build/screenshot-viewer
+          output-files: root.png
+          capture-delay: '8'
 
       - name: Publish screenshot branch
         run: |
