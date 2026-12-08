@@ -78,7 +78,7 @@ install(FILES resources/gpscan_viewer.svg
   DESTINATION ${CMAKE_INSTALL_DATADIR}/icons/hicolor/scalable/apps
 )
 
-install(FILES COPYING.txt README.md
+install(FILES COPYING.txt README.md BUILD.md
   DESTINATION ${CMAKE_INSTALL_DOCDIR}
 )
 
