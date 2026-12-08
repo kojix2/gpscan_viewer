@@ -151,12 +151,17 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
   const bool isDir = xml.name() == QLatin1String("Folder");
   const auto attrs = xml.attributes();
   QString name = attrs.value(QLatin1String("name")).toString();
+  const QString &pathStyleSource = volumePath.isEmpty() ? name : volumePath;
+  const bool posixRoot = !parent && pathStyleSource.startsWith(u'/') &&
+                        !pathStyleSource.startsWith(QLatin1String("//"));
   if (!parent && !volumePath.isEmpty()) {
+    const QString volume =
+        posixRoot ? volumePath : QDir::fromNativeSeparators(volumePath);
     if (name.isEmpty() || name == QLatin1String("/")) {
-      name = volumePath;
-    } else if (!QDir::isAbsolutePath(name)) {
-      const QString separator = volumePath.endsWith(u'/') ? QString() : QStringLiteral("/");
-      name = volumePath + separator + name;
+      name = volume;
+    } else if (!(posixRoot ? name.startsWith(u'/') : QDir::isAbsolutePath(name))) {
+      const QString separator = volume.endsWith(u'/') ? QString() : QStringLiteral("/");
+      name = volume + separator + name;
     }
   }
   if (name.isEmpty()) {
@@ -179,6 +184,7 @@ TreeNode *readNode(QXmlStreamReader &xml, TreeNode *parent,
   node->name = std::move(name);
   node->size = size;
   node->isDir = isDir;
+  node->posixRoot = posixRoot;
   node->parent = parent;
   return node;
 }
@@ -188,8 +194,8 @@ void readScanInfo(QXmlStreamReader &xml, TreeModel &model) {
           .compare(QLatin1String("tally"), Qt::CaseInsensitive) == 0) {
     model.setSizeMeasure(TreeModel::SizeMeasure::FileCount);
   }
-  const QString volumePath = QDir::fromNativeSeparators(
-      xml.attributes().value(QLatin1String("volumePath")).toString());
+  const QString volumePath =
+      xml.attributes().value(QLatin1String("volumePath")).toString();
 
   while (xml.readNextStartElement()) {
     if (xml.name() != QLatin1String("Folder")) {

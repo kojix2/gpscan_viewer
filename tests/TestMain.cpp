@@ -230,6 +230,30 @@ bool testGpscanXml11() {
                    "read an XML 1.1 declaration with BOM and single quotes");
   ok &= expectTrue(!read("<?xml version=\"1.2\"?>" + tree),
                    "do not silently accept unknown XML versions");
+
+  const QByteArray linuxTree = scanXml(
+      R"(<Folder name="C:\data"><File name="report:&#x65E5;.txt" size="42"/></Folder>)",
+      "volumePath=\"/mnt/archive\"");
+  const QByteArray linuxXml = declaration + linuxTree;
+  for (const auto &data : {linuxXml, gzipCompress(linuxXml)}) {
+    const auto scan = read(data);
+    if (!expectTrue(scan != nullptr, "open a Linux scan in XML and gzip formats")) {
+      ok = false;
+      continue;
+    }
+    const auto *file = scan->root()->children.first();
+    ok &= expectTrue(Utils::buildFullPath(file) ==
+                         QStringLiteral("/mnt/archive/C:\\data/report:\u65E5.txt"),
+                     "preserve Linux filenames and volume-relative paths");
+  }
+#ifdef Q_OS_WIN
+  const auto posixDoubleSlash = read(scanXml(
+      R"(<Folder name="//server/share"><File name="report.txt" size="42"/></Folder>)",
+      "volumePath=\"/\""));
+  ok &= expectTrue(posixDoubleSlash &&
+                       Utils::localPath(posixDoubleSlash->root()->children.first()).isEmpty(),
+                   "POSIX scan paths do not enable Windows filesystem actions");
+#endif
   return ok;
 }
 

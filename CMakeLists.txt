@@ -49,7 +49,12 @@ install(TARGETS gpscan_viewer
 )
 
 if((APPLE OR WIN32) AND COMMAND qt_generate_deploy_app_script)
-  qt_generate_deploy_app_script(TARGET gpscan_viewer OUTPUT_SCRIPT deploy_script)
+  if(WIN32 AND MSVC)
+    set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
+    include(InstallRequiredSystemLibraries)
+    set(deploy_options NO_COMPILER_RUNTIME)
+  endif()
+  qt_generate_deploy_app_script(TARGET gpscan_viewer OUTPUT_SCRIPT deploy_script ${deploy_options})
   install(SCRIPT "${deploy_script}")
 endif()
 

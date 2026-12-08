@@ -13,6 +13,15 @@ The viewer accepts plain XML and gzip-compressed scan files. For UTF-8 files
 with an XML 1.1 declaration (as emitted by gpscan), the contents must also be
 valid XML 1.0.
 
+## View a Linux scan on Windows
+
+On 64-bit Windows, download `gpscan_viewer-windows.zip` from [Releases](https://github.com/kojix2/gpscan_viewer/releases)
+or the `windows-zip` artifact from a successful [Build run](https://github.com/kojix2/gpscan_viewer/actions/workflows/build.yml).
+Extract the entire ZIP, run `bin\gpscan_viewer.exe`, and use **File → Open** to
+select a `.gpscan` or `.xml` file copied from Linux. You can also pass the scan
+file as an argument to the executable. The treemap shows the original Linux
+paths, and file actions for those paths are disabled on Windows.
+
 ## Dependencies
 
 ### Ubuntu / Debian
@@ -41,6 +50,27 @@ If you're still curious about this viewer, install build dependencies via Homebr
 
 ```bash
 brew install cmake qt@6 zlib
+```
+
+### Windows (build from source)
+
+Install Visual Studio 2022 with **Desktop development with C++**, CMake,
+Qt 6 for MSVC 2022 64-bit, and vcpkg. In PowerShell, set `$qt` and `$vcpkg`
+to your installation directories.
+
+```powershell
+$qt = 'C:/Qt/6.8.3/msvc2022_64'
+$vcpkg = 'C:/vcpkg'
+& "$vcpkg/vcpkg.exe" install zlib:x64-windows-static-md
+cmake -S . -B build -G 'Visual Studio 17 2022' -A x64 `
+  "-DCMAKE_PREFIX_PATH=$qt" `
+  "-DCMAKE_TOOLCHAIN_FILE=$vcpkg/scripts/buildsystems/vcpkg.cmake" `
+  -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+cmake --build build --config Release
+$env:Path = "$qt/bin;$env:Path"
+ctest --test-dir build -C Release --output-on-failure
+cmake --install build --prefix "$PWD/build/install" --config Release
+.\build\install\bin\gpscan_viewer.exe
 ```
 
 ## Build

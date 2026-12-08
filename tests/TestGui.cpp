@@ -153,7 +153,7 @@ bool testViewerWindow() {
   window.show();
   QApplication::processEvents();
   auto *canvas = window.findChild<CanvasWidget *>();
-  const QString scan = dir.filePath("scan.xml");
+  const QString scan = dir.filePath(QStringLiteral("Linux scan \u65E5.xml"));
   const QByteArray header =
       "<GrandPerspectiveScanDump><ScanInfo><Folder name=\"scan\">";
   const QByteArray trailer = "</Folder></ScanInfo></GrandPerspectiveScanDump>";

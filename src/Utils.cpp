@@ -51,32 +51,35 @@ QString buildFullPath(const TreeNode *node) {
   }
 
   QStringList parts;
-  const TreeNode *current = node;
-
-  while (current) {
-    if (!current->name.isEmpty()) {
-      parts.prepend(current->name);
+  const TreeNode *root = node;
+  while (root->parent) {
+    if (!root->name.isEmpty()) {
+      parts.prepend(root->name);
     }
-    current = current->parent;
+    root = root->parent;
   }
 
-  if (parts.size() <= 1) {
+  if (root->name.isEmpty()) {
     return parts.join(u'/');
   }
-
-  QString root = QDir::fromNativeSeparators(parts.takeFirst());
-  if (!root.endsWith(u'/')) {
-    root += u'/';
+  if (parts.isEmpty()) {
+    return root->name;
   }
-  return root + parts.join(u'/');
+
+  QString path = root->posixRoot ? root->name : QDir::fromNativeSeparators(root->name);
+  if (!path.endsWith(u'/')) {
+    path += u'/';
+  }
+  return path + parts.join(u'/');
 }
 
 QString localPath(const TreeNode *node) {
   if (!node) {
     return {};
   }
-  for (auto *entry = node; entry->parent; entry = entry->parent) {
-    const QString &name = entry->name;
+  const TreeNode *root = node;
+  for (; root->parent; root = root->parent) {
+    const QString &name = root->name;
     if (name.isEmpty() || name == "." || name == ".." || name.contains(u'/')) {
       return {};
     }
@@ -87,6 +90,11 @@ QString localPath(const TreeNode *node) {
     }
 #endif
   }
+#ifdef Q_OS_WIN
+  if (root->posixRoot) {
+    return {};
+  }
+#endif
 
   const QString path = buildFullPath(node);
   return isAbsoluteNativePath(QFileInfo(path)) ? path : QString();

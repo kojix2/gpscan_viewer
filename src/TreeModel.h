@@ -8,6 +8,7 @@ struct TreeNode {
   QString name;
   quint64 size = 0;
   bool isDir = false;
+  bool posixRoot = false; // The scan root uses POSIX path syntax.
 
   TreeNode *parent = nullptr;
   QVector<TreeNode *> children;

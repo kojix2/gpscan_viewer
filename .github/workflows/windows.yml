@@ -1,0 +1,60 @@
+name: Windows build and package
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    name: Build on Windows
+    runs-on: windows-2022
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Qt
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.8.3'
+          arch: win64_msvc2022_64
+
+      - name: Install zlib
+        run: vcpkg install zlib:x64-windows-static-md
+
+      - name: Configure CMake
+        run: |
+          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+            "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" `
+            "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
+            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Run tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+      - name: Install application and runtime dependencies
+        run: cmake --install build --prefix "$PWD/build/install" --config Release
+
+      - name: Test the installed application
+        run: |
+          if (!(Test-Path build/install/bin/vcruntime140_1.dll)) {
+            throw "The Windows ZIP is missing the MSVC runtime"
+          }
+          $cmake = (Get-Command cmake).Source
+          $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
+          Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+          & $cmake "-DVIEWER=$PWD/build/install/bin/gpscan_viewer.exe" -DPLATFORM=windows -P tests/TestCli.cmake
+
+      - name: Create distribution
+        run: Compress-Archive -Path build/install/* -DestinationPath build/gpscan_viewer-windows.zip
+
+      - name: Upload Windows artifact
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-zip
+          path: build/gpscan_viewer-windows.zip
+          if-no-files-found: error

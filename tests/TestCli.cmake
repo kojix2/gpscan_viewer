@@ -8,7 +8,10 @@ foreach(option --help --help-all --version)
   endif()
 endforeach()
 
-set(ENV{QT_QPA_PLATFORM} "offscreen")
+if(NOT DEFINED PLATFORM)
+  set(PLATFORM offscreen)
+endif()
+set(ENV{QT_QPA_PLATFORM} "${PLATFORM}")
 execute_process(COMMAND "${VIEWER}" -- --help another.xml
   RESULT_VARIABLE result ERROR_VARIABLE error TIMEOUT 5)
 if(NOT result STREQUAL "2" OR NOT error MATCHES "Expected at most one scan file")
