@@ -55,11 +55,9 @@ private:
 
   void renderTreemap();
   void invalidateTreemap();
-  void drawSelection(QPainter &painter, TreeNode *node);
-  void drawHoveredAncestors(QPainter &painter, TreeNode *node);
+  void drawSelection(QPainter &painter);
   TreeNode *findNode(const QPoint &pos) const;
-  void selectNode(TreeNode *node);
-  void setHoveredNode(TreeNode *node);
+  void setSelection(TreeNode *node, bool locked = false);
   void relayout();
   void showContextMenu(const QPoint &globalPos, TreeNode *node);
   QRect pixelRect(const QRectF &rect) const;
@@ -67,8 +65,8 @@ private:
   std::shared_ptr<TreeModel> model;
   QImage treemap;
   TreeNode *selectedNode = nullptr;
-  TreeNode *hoveredNode = nullptr;
-  QVector<QColor> palette;
+  bool selectionLocked = false;
+  QVector<QColor> tilePalette;
   QString currentPaletteName;
   ColorMappingMode colorMappingMode = ColorMappingMode::Extension;
 };

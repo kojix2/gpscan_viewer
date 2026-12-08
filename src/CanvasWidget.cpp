@@ -9,6 +9,7 @@
 #include <QMenu>
 #include <QMouseEvent>
 #include <QPainter>
+#include <QPalette>
 #include <QToolTip>
 #include <QUrl>
 
@@ -76,7 +77,7 @@ CanvasWidget::CanvasWidget(QWidget *parent) : QWidget(parent) {
   setMouseTracking(true);
   setFocusPolicy(Qt::ClickFocus);
   currentPaletteName = palettes::defaultPaletteName();
-  palette = palettes::paletteForName(currentPaletteName);
+  tilePalette = palettes::paletteForName(currentPaletteName);
 }
 
 void CanvasWidget::setPaletteName(const QString &name) {
@@ -91,7 +92,7 @@ void CanvasWidget::setPaletteName(const QString &name) {
   }
 
   currentPaletteName = effective;
-  palette = std::move(next);
+  tilePalette = std::move(next);
   invalidateTreemap();
 }
 
@@ -112,12 +113,8 @@ void CanvasWidget::setColorMappingMode(ColorMappingMode mode) {
 }
 
 void CanvasWidget::setModel(std::shared_ptr<TreeModel> newModel) {
+  setSelection(nullptr);
   model = std::move(newModel);
-  if (selectedNode) {
-    selectedNode = nullptr;
-    emit selectedNodeChanged(nullptr);
-  }
-  setHoveredNode(nullptr);
   relayout();
 }
 
@@ -133,20 +130,25 @@ void CanvasWidget::paintEvent(QPaintEvent *event) {
   }
   painter.drawImage(0, 0, treemap);
 
-  if (hoveredNode) {
-    drawHoveredAncestors(painter, hoveredNode);
-  }
   if (selectedNode) {
-    drawSelection(painter, selectedNode);
+    drawSelection(painter);
   }
 }
 
-void CanvasWidget::selectNode(TreeNode *node) {
-  if (node != selectedNode) {
-    selectedNode = node;
-    emit selectedNodeChanged(selectedNode);
-    update();
+void CanvasWidget::setSelection(TreeNode *node, bool locked) {
+  locked = node && locked;
+  const bool nodeChanged = node != selectedNode;
+  if (!nodeChanged && selectionLocked == locked) {
+    return;
   }
+
+  selectedNode = node;
+  selectionLocked = locked;
+  QToolTip::hideText();
+  if (nodeChanged) {
+    emit selectedNodeChanged(node);
+  }
+  update();
 }
 
 void CanvasWidget::mousePressEvent(QMouseEvent *event) {
@@ -156,7 +158,8 @@ void CanvasWidget::mousePressEvent(QMouseEvent *event) {
   }
 
   const auto pos = event->position();
-  selectNode(findNode(QPoint(std::floor(pos.x()), std::floor(pos.y()))));
+  auto *node = findNode(QPoint(std::floor(pos.x()), std::floor(pos.y())));
+  setSelection(node, !selectionLocked);
 }
 
 void CanvasWidget::relayout() {
@@ -168,23 +171,31 @@ void CanvasWidget::relayout() {
 
 void CanvasWidget::resizeEvent(QResizeEvent *event) {
   QWidget::resizeEvent(event);
-  setHoveredNode(nullptr);
+  if (!selectionLocked) {
+    setSelection(nullptr);
+  }
   relayout();
 }
 
 void CanvasWidget::mouseMoveEvent(QMouseEvent *event) {
-  const auto pos = event->position();
-  setHoveredNode(findNode(QPoint(std::floor(pos.x()), std::floor(pos.y()))));
+  if (!selectionLocked) {
+    const auto pos = event->position();
+    setSelection(findNode(QPoint(std::floor(pos.x()), std::floor(pos.y()))));
+  }
 }
 
 bool CanvasWidget::event(QEvent *event) {
   if (event->type() == QEvent::Leave) {
-    setHoveredNode(nullptr);
+    if (!selectionLocked) {
+      setSelection(nullptr);
+    }
   } else if (event->type() == QEvent::ToolTip) {
     const auto *helpEvent = static_cast<QHelpEvent *>(event);
     auto *node = findNode(helpEvent->pos());
-    setHoveredNode(node);
-    if (node) {
+    if (!selectionLocked) {
+      setSelection(node);
+    }
+    if (node && node == selectedNode) {
       // Explicit markup with escaped text keeps literal filenames literal.
       const QString tip =
           QStringLiteral("<div style='white-space: pre'>%1<br>%2</div>")
@@ -193,6 +204,7 @@ bool CanvasWidget::event(QEvent *event) {
       QToolTip::showText(helpEvent->globalPos(), tip, this,
                          pixelRect(node->rect));
     } else {
+      QToolTip::hideText();
       event->ignore();
     }
     return true;
@@ -208,18 +220,10 @@ void CanvasWidget::contextMenuEvent(QContextMenuEvent *event) {
     return;
   }
 
-  selectNode(hit);
+  setSelection(hit, true);
   const QPoint globalPos = keyboard ? mapToGlobal(pixelRect(hit->rect).center())
                                     : event->globalPos();
   showContextMenu(globalPos, hit);
-}
-
-void CanvasWidget::setHoveredNode(TreeNode *node) {
-  if (node != hoveredNode) {
-    hoveredNode = node;
-    QToolTip::hideText();
-    update();
-  }
 }
 
 void CanvasWidget::showContextMenu(const QPoint &globalPos, TreeNode *node) {
@@ -379,46 +383,43 @@ void CanvasWidget::renderTreemap() {
   }
 }
 
-void CanvasWidget::drawSelection(QPainter &painter, TreeNode *node) {
-  const QRect pixels = pixelRect(node->rect);
+void CanvasWidget::drawSelection(QPainter &painter) {
+  const QRect pixels = pixelRect(selectedNode->rect);
   if (pixels.isEmpty()) {
     return;
   }
-  if (pixels.width() <= 2 || pixels.height() <= 2) {
-    painter.fillRect(pixels, Qt::yellow);
-    return;
-  }
-
-  painter.setPen(QPen(Qt::yellow, 2));
-  painter.setBrush(Qt::NoBrush);
-  painter.drawRect(QRectF(pixels).adjusted(1, 1, -1, -1));
-}
-
-void CanvasWidget::drawHoveredAncestors(QPainter &painter, TreeNode *node) {
-  if (!node || !model || !model->root()) {
-    return;
-  }
-
-  QPen pen(QWidget::palette().color(QPalette::Highlight), 1);
-  pen.setCosmetic(true);
-  painter.setPen(pen);
   painter.setBrush(Qt::NoBrush);
 
-  TreeNode *cur = node;
-  QRect previous;
-  while (cur) {
-    if (cur == model->root()) {
-      break;
+  QColor accent = palette().color(QPalette::Highlight).toRgb();
+  const QColor endpoint =
+      QColor::fromRgbF((3 + accent.redF()) / 4, (3 + accent.greenF()) / 4,
+                       (3 + accent.blueF()) / 4);
+  accent.setAlphaF(0.6f);
+  painter.setPen(QPen(accent, 1));
+  QRect previous = pixels;
+  for (auto *parent = selectedNode->parent; parent; parent = parent->parent) {
+    const QRect bounds = pixelRect(parent->rect);
+    if (bounds == rect()) {
+      break; // No folder outline around the entire view.
     }
-
-    const QRect pixels = pixelRect(cur->rect);
-    if (!pixels.isEmpty() && pixels != previous) {
-      painter.drawRect(QRectF(pixels).adjusted(0.5, 0.5, -0.5, -0.5));
-      previous = pixels;
+    if (bounds != previous) {
+      // Just outside the folder so its outline doesn't cover the selected tile.
+      painter.drawRect(QRectF(bounds).adjusted(-0.5, -0.5, 0.5, 0.5));
+      previous = bounds;
     }
-
-    cur = cur->parent;
   }
+
+  if (!selectionLocked && pixels == rect()) {
+    return;
+  }
+  const int width = selectionLocked ? 3 : 2;
+  if (pixels.width() <= width || pixels.height() <= width) {
+    painter.fillRect(pixels, endpoint);
+    return;
+  }
+  const qreal inset = width / 2.0;
+  painter.setPen(QPen(endpoint, width));
+  painter.drawRect(QRectF(pixels).adjusted(inset, inset, -inset, -inset));
 }
 
 QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
@@ -427,7 +428,7 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
     return QColor(128, 128, 128);
   }
 
-  if (palette.isEmpty()) {
+  if (tilePalette.isEmpty()) {
     return QColor(128, 128, 128);
   }
 
@@ -457,12 +458,12 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
     if (key.isEmpty()) {
       key = node->name;
     }
-    index = static_cast<int>(qHash(key) % static_cast<uint>(palette.size()));
+    index = static_cast<int>(qHash(key) % static_cast<uint>(tilePalette.size()));
     break;
   }
   case ColorMappingMode::Name: {
-    index =
-        static_cast<int>(qHash(node->name) % static_cast<uint>(palette.size()));
+    index = static_cast<int>(qHash(node->name) %
+                             static_cast<uint>(tilePalette.size()));
     break;
   }
   case ColorMappingMode::Folder: {
@@ -470,7 +471,7 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
     if (key.isEmpty()) {
       key = node->name;
     }
-    index = static_cast<int>(qHash(key) % static_cast<uint>(palette.size()));
+    index = static_cast<int>(qHash(key) % static_cast<uint>(tilePalette.size()));
     break;
   }
   case ColorMappingMode::TopFolder: {
@@ -478,12 +479,12 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
     if (key.isEmpty()) {
       key = node->name;
     }
-    index = static_cast<int>(qHash(key) % static_cast<uint>(palette.size()));
+    index = static_cast<int>(qHash(key) % static_cast<uint>(tilePalette.size()));
     break;
   }
   case ColorMappingMode::Level: {
     // Similar to GrandPerspective's level mapping: clamp to last color.
-    index = std::min(depth, static_cast<int>(palette.size()) - 1);
+    index = std::min(depth, static_cast<int>(tilePalette.size()) - 1);
     break;
   }
   case ColorMappingMode::Nothing:
@@ -492,7 +493,7 @@ QColor CanvasWidget::colorForNode(const TreeNode *node, int depth,
     break;
   }
 
-  return palette[index];
+  return tilePalette[index];
 }
 
 TreeNode *CanvasWidget::findNode(const QPoint &pos) const {

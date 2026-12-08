@@ -7,6 +7,7 @@
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
+#include <QPalette>
 #include <QPixmap>
 #include <QPushButton>
 #include <QSettings>
@@ -34,6 +35,12 @@ bool expect(bool condition, const char *message) {
 void click(CanvasWidget &canvas, const QPointF &point,
            Qt::MouseButton button = Qt::LeftButton) {
   QMouseEvent event(QEvent::MouseButtonPress, point, point, button, button,
+                    Qt::NoModifier);
+  QApplication::sendEvent(&canvas, &event);
+}
+
+void moveMouse(CanvasWidget &canvas, const QPointF &point) {
+  QMouseEvent event(QEvent::MouseMove, point, point, Qt::NoButton, Qt::NoButton,
                     Qt::NoModifier);
   QApplication::sendEvent(&canvas, &event);
 }
@@ -84,35 +91,101 @@ bool testPixelSelection() {
   canvas.setPaletteName({});
   const QImage beforeTooltip = canvas.grab().toImage();
   const QPoint hoverPos(99, 20);
+  moveMouse(canvas, hoverPos);
+  ok &= expect(selection == thin, "hover selects the rendered one-pixel file");
+  ok &= expect(beforeTooltip != canvas.grab().toImage(),
+               "hover adds a highlight");
   QHelpEvent tooltip(QEvent::ToolTip, hoverPos, canvas.mapToGlobal(hoverPos));
   QApplication::sendEvent(&canvas, &tooltip);
   ok &= expect(QToolTip::text().contains("&lt;thin&gt;"),
                "show filenames as literal tooltip text");
-  ok &= expect(beforeTooltip != canvas.grab().toImage(),
-               "hover adds a highlight");
   QEvent leave(QEvent::Leave);
   QApplication::sendEvent(&canvas, &leave);
-  ok &= expect(beforeTooltip == canvas.grab().toImage(),
-               "hover outline disappears when the cursor leaves");
+  ok &= expect(selection == nullptr && beforeTooltip == canvas.grab().toImage(),
+               "leaving clears an unlocked selection and its outline");
 
-  click(canvas, QPointF(99, 20));
-  ok &= expect(selection == thin, "select a rendered one-pixel file");
+  click(canvas, hoverPos);
+  ok &= expect(selection == thin, "click locks the one-pixel file");
   ok &= saveScreenshot(canvas, "single-pixel-selection");
-  click(canvas, QPointF(98, 20));
-  ok &= expect(selection == large, "select the tile left of the rounded edge");
-  click(canvas, QPointF(99, 20), Qt::MiddleButton);
-  ok &= expect(selection == large, "middle-click does not change selection");
+  const QImage locked = canvas.grab().toImage();
+  const QPoint adjacent(98, 20);
+  moveMouse(canvas, adjacent);
+  QHelpEvent otherTip(QEvent::ToolTip, adjacent, canvas.mapToGlobal(adjacent));
+  QApplication::sendEvent(&canvas, &otherTip);
+  QApplication::sendEvent(&canvas, &leave);
+  ok &= expect(selection == thin && locked == canvas.grab().toImage(),
+               "motion, tooltips and leaving do not change a locked outline");
+  click(canvas, adjacent, Qt::MiddleButton);
+  ok &= expect(selection == thin, "middle-click does not unlock selection");
+  click(canvas, adjacent);
+  ok &= expect(selection == large, "unlock selects the tile under the click");
+  moveMouse(canvas, hoverPos);
+  ok &= expect(selection == thin, "unlock restores mouse tracking");
 
+  click(canvas, adjacent);
   canvas.resize(40, 100);
   QApplication::processEvents();
+  ok &= expect(selection == large, "resizing preserves a locked selection");
   click(canvas, QPointF(20, 0));
   ok &= expect(selection == thin,
                "topmost pixel selects the top tile after resize");
-  click(canvas, QPointF(20, 1));
+  moveMouse(canvas, QPointF(20, 1));
   ok &= expect(selection == large, "next row selects the adjacent tile");
 
+  click(canvas, QPointF(20, 1));
   canvas.setModel(nullptr);
   ok &= expect(selection == nullptr, "replacing the model clears selection");
+  canvas.setModel(model);
+  moveMouse(canvas, QPointF(20, 0));
+  ok &= expect(selection == thin, "replacing the model clears the lock");
+  return ok;
+}
+
+bool testSelectionOutline() {
+  CanvasWidget canvas;
+  canvas.resize(120, 80);
+  QPalette uiPalette = canvas.palette();
+  uiPalette.setColor(QPalette::Highlight, Qt::blue);
+  canvas.setPalette(uiPalette);
+  canvas.show();
+
+  auto model = std::make_shared<TreeModel>();
+  auto *root = new TreeNode();
+  root->isDir = true;
+  model->setRoot(root);
+  addFile(root, "outside.bin", 100);
+  auto *folder = addFile(root, "folder", 100);
+  folder->isDir = true;
+  addFile(folder, "inside.txt", 40);
+  addFile(folder, "another.log", 60);
+  canvas.setModel(model);
+  QApplication::processEvents();
+
+  const QPoint inside(30, 20);
+  const QPoint endpoint(59, 20);
+  const QPoint ancestor(60, 20);
+  const QPoint innerEdge(57, 20);
+  const auto render = [&] {
+    QImage frame(canvas.size(), QImage::Format_RGB32);
+    canvas.render(&frame);
+    return frame;
+  };
+  const QImage idle = render();
+  moveMouse(canvas, inside);
+  const QImage hovered = render();
+  const QColor outline = hovered.pixelColor(endpoint);
+  bool ok = expect(outline.red() >= 190 && outline.green() >= 190 &&
+                       outline.blue() == 255 &&
+                       outline != idle.pixelColor(endpoint),
+                   "hovered tile uses a pale tint of the system accent");
+  ok &= expect(hovered.pixelColor(ancestor) != idle.pixelColor(ancestor) &&
+                   hovered.pixelColor(ancestor) != outline,
+               "parent folder has a separate, more muted outline");
+  click(canvas, inside);
+  const QImage locked = render();
+  ok &= expect(locked.pixelColor(innerEdge) == outline &&
+                   hovered.pixelColor(innerEdge) == idle.pixelColor(innerEdge),
+               "locking thickens the outline without changing its color");
   return ok;
 }
 
@@ -207,9 +280,10 @@ bool testViewerWindow() {
   ok &= expect(drop.isAccepted() && drop.dropAction() == Qt::CopyAction &&
                    canvas->isVisible() && QFile::exists(scan),
                "open a dropped scan without moving it");
-  click(*canvas, canvas->rect().center());
+  moveMouse(*canvas, canvas->rect().center());
   ok &= expect(window.statusBar()->currentMessage() == "scan/old.txt | 42 B",
-               "show selected path and size in the status bar");
+               "show hovered path and size in the status bar");
+  click(*canvas, canvas->rect().center());
   ok &= saveScreenshot(window, "selected-scan");
 
   ok &= expect(writeFile(scan, "<bad>"), "write a malformed scan to reload");
@@ -285,6 +359,7 @@ bool testViewerWindow() {
 int main(int argc, char **argv) {
   QApplication app(argc, argv);
   bool ok = testPixelSelection();
+  ok &= testSelectionOutline();
   ok &= testDeepTree();
   ok &= testViewerWindow();
   return ok ? 0 : 1;
