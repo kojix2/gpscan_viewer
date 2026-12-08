@@ -47,11 +47,28 @@ jobs:
 
       - name: Test the Windows distributions
         run: |
+          function Get-RegistryValue($path, $name) {
+            $key = Get-Item -LiteralPath $path -ErrorAction SilentlyContinue
+            if ($null -ne $key) {
+              return $key.GetValue($name)
+            }
+          }
+          $classes = 'HKLM:\Software\Classes'
+          $scanType = "$classes\.gpscan"
+          $progId = 'GPScanViewer.gpscan'
+          $openWith = "$scanType\OpenWithProgids"
+          $originalDefault = Get-RegistryValue $scanType ''
           $installerDirectory = Join-Path $PWD 'build/installer test'
           $setup = Start-Process -FilePath "$PWD/build/gpscan_viewer-windows-setup.exe" `
             -ArgumentList '/S', "/D=$installerDirectory" -Wait -PassThru
           if ($setup.ExitCode -ne 0) {
             throw "The Windows installer exited with code $($setup.ExitCode)"
+          }
+          $expectedCommand = '"{0}" "%1"' -f (Join-Path $installerDirectory 'bin\gpscan_viewer.exe')
+          if ((Get-RegistryValue $openWith $progId) -cne '' -or
+              (Get-RegistryValue "$classes\$progId\shell\open\command" '') -ne $expectedCommand -or
+              (Get-RegistryValue $scanType '') -cne $originalDefault) {
+            throw 'The installer did not register .gpscan correctly without changing its default'
           }
           $cmake = (Get-Command cmake).Source
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
@@ -64,6 +81,14 @@ jobs:
             if ($LASTEXITCODE -ne 0) {
               throw "Application smoke test failed in $distribution"
             }
+          }
+          $uninstall = Start-Process -FilePath "$installerDirectory/Uninstall.exe" `
+            -ArgumentList '/S', "_?=$installerDirectory" -Wait -PassThru
+          if ($uninstall.ExitCode -ne 0 -or
+              $null -ne (Get-RegistryValue $openWith $progId) -or
+              (Test-Path -LiteralPath "$classes\$progId") -or
+              (Get-RegistryValue $scanType '') -cne $originalDefault) {
+            throw 'The uninstaller did not remove only the GPScan Viewer registration'
           }
 
       - name: Upload portable ZIP
