@@ -5,10 +5,11 @@
 
 A viewer for GrandPerspective-compatible scans on Linux and Windows.
 On macOS, I recommend the original [GrandPerspective](https://grandperspectiv.sourceforge.net/).
-
-![Screenshot](https://raw.githubusercontent.com/kojix2/gpscan_viewer/screenshot/root.png)
-
 Works with XML produced by [gpscan](https://github.com/kojix2/gpscan)
+
+| Ubuntu | Windows |
+| --- | --- |
+| ![Ubuntu screenshot](https://raw.githubusercontent.com/kojix2/gpscan_viewer/screenshot/root.png) | ![Windows screenshot](https://raw.githubusercontent.com/kojix2/gpscan_viewer/screenshot/windows.png) |
 
 ## Installation
 
