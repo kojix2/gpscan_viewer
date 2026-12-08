@@ -11,8 +11,18 @@ permissions:
 
 jobs:
   build-linux:
-    name: Build on Linux
-    runs-on: ubuntu-latest
+    name: Package on Ubuntu (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: amd64
+            rpm-arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+            rpm-arch: aarch64
 
     steps:
       - uses: actions/checkout@v7
@@ -34,22 +44,33 @@ jobs:
       - name: Create packages
         run: cpack --config build/CPackConfig.cmake -B build
 
+      - name: Verify package architectures
+        run: |
+          test "$(dpkg-deb --field build/gpscan-viewer_*.deb Architecture)" = '${{ matrix.arch }}'
+          test "$(rpm -qp --queryformat '%{ARCH}' build/gpscan_viewer-*.rpm)" = '${{ matrix.rpm-arch }}'
+
       - name: Upload DEB artifact
         uses: actions/upload-artifact@v7
         with:
-          name: linux-deb
+          name: linux-deb-${{ matrix.arch }}
           path: build/gpscan-viewer_*.deb
           if-no-files-found: error
 
       - name: Upload RPM artifact
         uses: actions/upload-artifact@v7
         with:
-          name: linux-rpm
+          name: linux-rpm-${{ matrix.arch }}
           path: build/gpscan_viewer-*.rpm
           if-no-files-found: error
 
   build-windows:
+    strategy:
+      fail-fast: false
+      matrix:
+        arch: [x64, arm64]
     uses: ./.github/workflows/windows.yml
+    with:
+      arch: ${{ matrix.arch }}
 
   create-release:
     name: Create Release
@@ -72,10 +93,14 @@ jobs:
         uses: softprops/action-gh-release@v3
         with:
           files: |
-            linux-deb/gpscan-viewer_*.deb
-            linux-rpm/gpscan_viewer-*.rpm
+            linux-deb-amd64/gpscan-viewer_*.deb
+            linux-deb-arm64/gpscan-viewer_*.deb
+            linux-rpm-amd64/gpscan_viewer-*.rpm
+            linux-rpm-arm64/gpscan_viewer-*.rpm
             windows-zip/gpscan_viewer-windows.zip
             windows-installer/gpscan_viewer-windows-setup.exe
+            windows-zip-arm64/gpscan_viewer-windows-arm64.zip
+            windows-installer-arm64/gpscan_viewer-windows-arm64-setup.exe
           draft: false
           prerelease: false
           generate_release_notes: true

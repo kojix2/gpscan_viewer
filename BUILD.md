@@ -9,6 +9,10 @@ sudo apt update
 sudo apt install -y cmake g++ qt6-base-dev zlib1g-dev
 ```
 
+The same build commands work on ARM64 Ubuntu. The release workflow builds and
+packages that variant on Ubuntu 24.04 ARM64. Pick the `_arm64.deb` or
+`.aarch64.rpm` asset for an ARM64 system.
+
 ### Fedora
 
 ```bash
@@ -50,6 +54,16 @@ ctest --test-dir build -C Release --output-on-failure
 cmake --install build --prefix "$PWD/build/install" --config Release
 .\build\install\bin\gpscan_viewer.exe
 ```
+
+On Windows 11 ARM64, install the native MSVC ARM64 Qt kit
+(`C:/Qt/6.8.3/msvc2022_arm64`) and the Visual Studio C++ ARM64 build tools.
+In the example above, use that Qt directory and replace `-A x64` with
+`-A ARM64` and `x64-windows-static-md` with `arm64-windows-static-md`.
+For Visual Studio 2026, use the `Visual Studio 18 2026` generator with CMake
+4.2 or newer.
+
+The ARM64 ZIP and installer have `-arm64` in their names. Windows downloads
+without the suffix are the existing x64 builds.
 
 ## Build
 

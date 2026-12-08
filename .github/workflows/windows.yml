@@ -2,14 +2,22 @@ name: Windows build and package
 
 on:
   workflow_call:
+    inputs:
+      arch:
+        description: Windows target architecture (x64 or arm64)
+        type: string
+        default: x64
 
 permissions:
   contents: read
 
 jobs:
   build:
-    name: Build on Windows
-    runs-on: windows-2022
+    name: Build on Windows (${{ inputs.arch }})
+    runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
+    env:
+      WINDOWS_SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
+      VCPKG_TARGET_TRIPLET: ${{ format('{0}-windows-static-md', inputs.arch) }}
 
     steps:
       - uses: actions/checkout@v7
@@ -18,17 +26,21 @@ jobs:
         uses: jurplel/install-qt-action@v4
         with:
           version: '6.8.3'
-          arch: win64_msvc2022_64
+          host: ${{ inputs.arch == 'arm64' && 'windows_arm64' || 'windows' }}
+          arch: ${{ inputs.arch == 'arm64' && 'win64_msvc2022_arm64' || 'win64_msvc2022_64' }}
 
       - name: Install zlib
-        run: vcpkg install zlib:x64-windows-static-md
+        run: vcpkg install "zlib:$env:VCPKG_TARGET_TRIPLET"
 
       - name: Configure CMake
+        env:
+          VS_GENERATOR: ${{ inputs.arch == 'arm64' && 'Visual Studio 18 2026' || 'Visual Studio 17 2022' }}
+          VS_PLATFORM: ${{ inputs.arch == 'arm64' && 'ARM64' || 'x64' }}
         run: |
-          cmake -S . -B build -G "Visual Studio 17 2022" -A x64 `
+          cmake -S . -B build -G "$env:VS_GENERATOR" -A "$env:VS_PLATFORM" `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
-            -DVCPKG_TARGET_TRIPLET=x64-windows-static-md
+            "-DVCPKG_TARGET_TRIPLET=$env:VCPKG_TARGET_TRIPLET"
 
       - name: Build
         run: cmake --build build --config Release --parallel
@@ -40,7 +52,7 @@ jobs:
         run: cmake --install build --prefix "$PWD/build/install" --config Release
 
       - name: Create portable ZIP
-        run: Compress-Archive -Path build/install/* -DestinationPath build/gpscan_viewer-windows.zip
+        run: Compress-Archive -Path build/install/* -DestinationPath "build/gpscan_viewer-windows$env:WINDOWS_SUFFIX.zip"
 
       - name: Create Windows installer
         run: cpack --config build/CPackConfig.cmake -C Release -B build
@@ -59,7 +71,7 @@ jobs:
           $openWith = "$scanType\OpenWithProgids"
           $originalDefault = Get-RegistryValue $scanType ''
           $installerDirectory = Join-Path $PWD 'build/installer test'
-          $setup = Start-Process -FilePath "$PWD/build/gpscan_viewer-windows-setup.exe" `
+          $setup = Start-Process -FilePath "$PWD/build/gpscan_viewer-windows$env:WINDOWS_SUFFIX-setup.exe" `
             -ArgumentList '/S', "/D=$installerDirectory" -Wait -PassThru
           if ($setup.ExitCode -ne 0) {
             throw "The Windows installer exited with code $($setup.ExitCode)"
@@ -73,11 +85,20 @@ jobs:
           $cmake = (Get-Command cmake).Source
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
+          $expectedMachine = if ($env:WINDOWS_SUFFIX) { 0xAA64 } else { 0x8664 }
+          $runtimeDll = if ($env:WINDOWS_SUFFIX) { 'vcruntime140.dll' } else { 'vcruntime140_1.dll' }
           foreach ($distribution in "$PWD/build/install", $installerDirectory) {
-            if (!(Test-Path "$distribution/bin/vcruntime140_1.dll")) {
-              throw "Missing MSVC runtime in $distribution"
+            if (!(Test-Path "$distribution/bin/$runtimeDll")) {
+              throw "Missing $runtimeDll in $distribution"
             }
-            & $cmake "-DVIEWER=$distribution/bin/gpscan_viewer.exe" -DPLATFORM=windows -P tests/TestCli.cmake
+            $viewer = "$distribution/bin/gpscan_viewer.exe"
+            # Check the PE Machine field, since Windows on Arm can also run x64 executables.
+            $image = [IO.File]::ReadAllBytes($viewer)
+            $peOffset = [BitConverter]::ToInt32($image, 0x3c)
+            if ([BitConverter]::ToUInt16($image, $peOffset + 4) -ne $expectedMachine) {
+              throw "Unexpected executable architecture in $distribution"
+            }
+            & $cmake "-DVIEWER=$viewer" -DPLATFORM=windows -P tests/TestCli.cmake
             if ($LASTEXITCODE -ne 0) {
               throw "Application smoke test failed in $distribution"
             }
@@ -94,13 +115,13 @@ jobs:
       - name: Upload portable ZIP
         uses: actions/upload-artifact@v7
         with:
-          name: windows-zip
-          path: build/gpscan_viewer-windows.zip
+          name: windows-zip${{ env.WINDOWS_SUFFIX }}
+          path: build/gpscan_viewer-windows${{ env.WINDOWS_SUFFIX }}.zip
           if-no-files-found: error
 
       - name: Upload Windows installer
         uses: actions/upload-artifact@v7
         with:
-          name: windows-installer
-          path: build/gpscan_viewer-windows-setup.exe
+          name: windows-installer${{ env.WINDOWS_SUFFIX }}
+          path: build/gpscan_viewer-windows${{ env.WINDOWS_SUFFIX }}-setup.exe
           if-no-files-found: error
