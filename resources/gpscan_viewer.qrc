@@ -1,0 +1,5 @@
+<RCC>
+  <qresource prefix="/">
+    <file>gpscan_viewer.ico</file>
+  </qresource>
+</RCC>

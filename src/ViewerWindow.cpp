@@ -230,7 +230,10 @@ void ViewerWindow::showAbout() {
     label->setOpenExternalLinks(true);
   }
 
-  QIcon appIcon = QIcon::fromTheme(QStringLiteral("gpscan_viewer"));
+  QIcon appIcon = windowIcon();
+  if (appIcon.isNull()) {
+    appIcon = QIcon::fromTheme(QStringLiteral("gpscan_viewer"));
+  }
   if (appIcon.isNull()) {
     const QString appDir = QCoreApplication::applicationDirPath();
     const QStringList iconCandidates = {

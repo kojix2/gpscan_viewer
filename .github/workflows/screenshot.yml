@@ -50,11 +50,10 @@ jobs:
         run: |
           # Start Xvfb with a virtual framebuffer
           export DISPLAY=:99
-          Xvfb :99 -screen 0 1280x820x24 &
+          Xvfb :99 -screen 0 880x600x24 &
           xvfb_pid=$!
           sleep 2
 
-          # Launch the viewer (it will fill most of the screen at 1200x800)
           ./build/gpscan_viewer scan.gpscan &
           viewer_pid=$!
 

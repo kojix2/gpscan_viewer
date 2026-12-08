@@ -35,6 +35,10 @@ target_link_libraries(gpscan_viewer PRIVATE Qt6::Widgets ZLIB::ZLIB)
 
 if(WIN32)
   set_target_properties(gpscan_viewer PROPERTIES WIN32_EXECUTABLE TRUE)
+  target_sources(gpscan_viewer PRIVATE
+    resources/gpscan_viewer.rc
+    resources/gpscan_viewer.qrc
+  )
 endif()
 
 if(APPLE)
@@ -126,6 +130,8 @@ if(WIN32)
   set(CPACK_NSIS_DISPLAY_NAME "GPScan Viewer")
   set(CPACK_NSIS_PACKAGE_NAME "GPScan Viewer")
   set(CPACK_NSIS_EXECUTABLES_DIRECTORY "${CMAKE_INSTALL_BINDIR}")
+  set(CPACK_NSIS_MUI_ICON "${CMAKE_CURRENT_SOURCE_DIR}/resources/gpscan_viewer.ico")
+  set(CPACK_NSIS_MUI_UNIICON "${CPACK_NSIS_MUI_ICON}")
 else()
   set(CPACK_PACKAGING_INSTALL_PREFIX "/usr")
   set(CPACK_GENERATOR "DEB;RPM")

@@ -2,6 +2,7 @@
 #include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QFileInfo>
+#include <QIcon>
 #include <QString>
 #include <QTextStream>
 
@@ -45,6 +46,9 @@ int main(int argc, char *argv[]) {
 
   QApplication app(argc, argv);
   setApplicationInfo();
+#ifdef Q_OS_WIN
+  app.setWindowIcon(QIcon(QStringLiteral(":/gpscan_viewer.ico")));
+#endif
   QCommandLineParser parser;
   setupParser(parser);
   parser.process(app);
@@ -55,7 +59,7 @@ int main(int argc, char *argv[]) {
   }
 
   ViewerWindow window;
-  window.resize(1200, 800);
+  window.resize(800, 540);
   window.show();
 
   if (!positionalArgs.isEmpty()) {
