@@ -104,3 +104,36 @@ Update metadata in the source `CMakeLists.txt`.
 
 - `CPACK_PACKAGE_CONTACT`
 - `CPACK_DEBIAN_PACKAGE_MAINTAINER`
+
+## Flatpak
+
+Pushing a `v*` tag triggers the Release workflow. It publishes the x86_64
+and aarch64 Flatpak bundles in the same GitHub Release as the DEB, RPM, and
+Windows packages, after all builds pass. Regular CI does not build Flatpaks.
+
+Download the bundle for your architecture from GitHub Releases and install it
+with Flatpak:
+
+```bash
+flatpak install --user ./gpscan_viewer-linux-x86_64.flatpak
+flatpak run io.github.kojix2.gpscan_viewer
+```
+
+The bundle uses Flathub for its KDE runtime. The viewer can open saved scans
+through its file picker without broad filesystem access. Open, Reveal and
+Delete on entries inside a scan are disabled in the Flatpak; Copy Path still
+works.
+
+To build the bundle on Linux, install `flatpak` and `flatpak-builder`, then run
+from the repository root:
+
+```bash
+flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+mkdir -p build
+flatpak-builder --user --install-deps-from=flathub --force-clean \
+  --disable-rofiles-fuse --state-dir=build/flatpak-state --repo=build/flatpak-repo \
+  build/flatpak-dir io.github.kojix2.gpscan_viewer.json
+flatpak build-bundle --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+  build/flatpak-repo "build/gpscan_viewer-linux-$(flatpak --default-arch).flatpak" \
+  io.github.kojix2.gpscan_viewer
+```

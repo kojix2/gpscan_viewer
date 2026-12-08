@@ -63,6 +63,54 @@ jobs:
           path: build/gpscan_viewer-*.rpm
           if-no-files-found: error
 
+  build-flatpak:
+    name: Package Flatpak (${{ matrix.arch }})
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-latest
+            arch: x86_64
+          - runner: ubuntu-24.04-arm
+            arch: aarch64
+    env:
+      APP_ID: io.github.kojix2.gpscan_viewer
+      BUNDLE: build/gpscan_viewer-linux-${{ matrix.arch }}.flatpak
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install Flatpak tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y dbus-daemon flatpak flatpak-builder
+
+      - name: Build and test in the Flatpak SDK
+        run: |
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+          mkdir -p build
+          flatpak-builder --user --arch=${{ matrix.arch }} --install-deps-from=flathub \
+            --disable-rofiles-fuse --state-dir=build/flatpak-state --repo=build/flatpak-repo \
+            build/flatpak-dir "$APP_ID.json"
+
+      - name: Create and test the installable bundle
+        run: |
+          flatpak build-bundle --arch=${{ matrix.arch }} \
+            --runtime-repo=https://dl.flathub.org/repo/flathub.flatpakrepo \
+            build/flatpak-repo "$BUNDLE" "$APP_ID"
+          dbus-run-session -- bash -e -c '
+            flatpak install --user --noninteractive "$BUNDLE"
+            flatpak run "$APP_ID" --version
+          '
+
+      - name: Upload Flatpak bundle
+        uses: actions/upload-artifact@v7
+        with:
+          name: flatpak-${{ matrix.arch }}
+          path: ${{ env.BUNDLE }}
+          if-no-files-found: error
+
   build-windows:
     strategy:
       fail-fast: false
@@ -75,7 +123,7 @@ jobs:
   create-release:
     name: Create Release
     if: github.ref_type == 'tag'
-    needs: [build-linux, build-windows]
+    needs: [build-linux, build-flatpak, build-windows]
     permissions:
       contents: write
     runs-on: ubuntu-latest
@@ -97,6 +145,8 @@ jobs:
             linux-deb-arm64/gpscan-viewer_*.deb
             linux-rpm-amd64/gpscan_viewer-*.rpm
             linux-rpm-arm64/gpscan_viewer-*.rpm
+            flatpak-x86_64/gpscan_viewer-linux-x86_64.flatpak
+            flatpak-aarch64/gpscan_viewer-linux-aarch64.flatpak
             windows-zip/gpscan_viewer-windows.zip
             windows-installer/gpscan_viewer-windows-setup.exe
             windows-zip-arm64/gpscan_viewer-windows-arm64.zip

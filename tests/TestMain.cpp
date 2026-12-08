@@ -381,9 +381,14 @@ bool testBuildFullPath() {
 
   QTemporaryDir temp;
   root->name = temp.path();
-  ok &= expectTrue(temp.isValid() &&
-                       Utils::localPath(file) == temp.filePath("home/test.txt"),
-                   "absolute native paths are usable for local actions");
+  bool inFlatpak = false;
+#ifdef Q_OS_LINUX
+  inFlatpak = QFileInfo::exists(QStringLiteral("/.flatpak-info"));
+#endif
+  const QString expectedPath =
+      inFlatpak ? QString() : temp.filePath("home/test.txt");
+  ok &= expectTrue(temp.isValid() && Utils::localPath(file) == expectedPath,
+                   "absolute native paths are display-only in Flatpak");
   home->name = "..";
   ok &= expectTrue(Utils::localPath(file).isEmpty(),
                    "reject non-name path components");

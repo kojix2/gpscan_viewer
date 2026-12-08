@@ -78,6 +78,14 @@ QString localPath(const TreeNode *node) {
   if (!node) {
     return {};
   }
+#ifdef Q_OS_LINUX
+  // A scan describes host paths, not the sandbox's filesystem.
+  static const bool inFlatpak =
+      QFileInfo::exists(QStringLiteral("/.flatpak-info"));
+  if (inFlatpak) {
+    return {};
+  }
+#endif
   const TreeNode *root = node;
   for (; root->parent; root = root->parent) {
     const QString &name = root->name;

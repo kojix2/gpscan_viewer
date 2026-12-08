@@ -46,6 +46,12 @@ int main(int argc, char *argv[]) {
 
   QApplication app(argc, argv);
   setApplicationInfo();
+#ifdef Q_OS_LINUX
+  const QString flatpakId = qEnvironmentVariable("FLATPAK_ID");
+  if (!flatpakId.isEmpty()) {
+    app.setDesktopFileName(flatpakId);
+  }
+#endif
 #ifdef Q_OS_WIN
   app.setWindowIcon(QIcon(QStringLiteral(":/gpscan_viewer.ico")));
 #endif

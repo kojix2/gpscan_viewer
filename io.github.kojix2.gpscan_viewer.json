@@ -1,0 +1,35 @@
+{
+  "id": "io.github.kojix2.gpscan_viewer",
+  "runtime": "org.kde.Platform",
+  "runtime-version": "6.11",
+  "sdk": "org.kde.Sdk",
+  "command": "gpscan_viewer",
+  "rename-desktop-file": "gpscan_viewer.desktop",
+  "rename-icon": "gpscan_viewer",
+  "copy-icon": true,
+  "finish-args": [
+    "--socket=wayland",
+    "--socket=fallback-x11",
+    "--share=ipc"
+  ],
+  "modules": [
+    {
+      "name": "gpscan-viewer",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app",
+        "cmake --build build --parallel",
+        "ctest --test-dir build --output-on-failure",
+        "cmake --install build",
+        "install -Dm644 resources/io.github.kojix2.gpscan_viewer.metainfo.xml /app/share/metainfo/io.github.kojix2.gpscan_viewer.metainfo.xml"
+      ],
+      "sources": [
+        {
+          "type": "dir",
+          "path": ".",
+          "skip": [".git", ".flatpak-builder", "build"]
+        }
+      ]
+    }
+  ]
+}

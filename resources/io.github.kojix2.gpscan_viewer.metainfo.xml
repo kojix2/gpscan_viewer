@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>io.github.kojix2.gpscan_viewer</id>
+  <name>GPScan Viewer</name>
+  <summary>Explore disk usage from saved GrandPerspective scans</summary>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-or-later</project_license>
+  <developer id="io.github.kojix2">
+    <name>kojix2</name>
+  </developer>
+  <description>
+    <p>Open a saved scan and see which files and folders take up the most space in an interactive map.</p>
+    <p>GPScan Viewer reads GrandPerspective-compatible scan files in plain XML and gzip-compressed formats.</p>
+  </description>
+  <launchable type="desktop-id">io.github.kojix2.gpscan_viewer.desktop</launchable>
+  <url type="homepage">https://github.com/kojix2/gpscan_viewer</url>
+  <url type="bugtracker">https://github.com/kojix2/gpscan_viewer/issues</url>
+  <content_rating type="oars-1.1"/>
+</component>
