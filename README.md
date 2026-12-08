@@ -15,12 +15,14 @@ valid XML 1.0.
 
 ## View a Linux scan on Windows
 
-On 64-bit Windows, download `gpscan_viewer-windows.zip` from [Releases](https://github.com/kojix2/gpscan_viewer/releases)
-or the `windows-zip` artifact from a successful [Build run](https://github.com/kojix2/gpscan_viewer/actions/workflows/build.yml).
-Extract the entire ZIP, run `bin\gpscan_viewer.exe`, and use **File → Open** to
-select a `.gpscan` or `.xml` file copied from Linux. You can also pass the scan
-file as an argument to the executable. The treemap shows the original Linux
-paths, and file actions for those paths are disabled on Windows.
+On 64-bit Windows, download `gpscan_viewer-windows-setup.exe` from [Releases](https://github.com/kojix2/gpscan_viewer/releases),
+run it, then open **GPScan Viewer** from the Start menu. For a portable copy,
+extract the entire `gpscan_viewer-windows.zip` and run `bin\gpscan_viewer.exe`.
+Both packages are also available as artifacts from a successful [Build run](https://github.com/kojix2/gpscan_viewer/actions/workflows/build.yml).
+
+Drop a `.gpscan` or `.xml` file onto the window, use **File → Open**, or pass
+the scan file as an argument to the executable. The treemap shows the original
+Linux paths, and file actions for those paths are disabled on Windows.
 
 ## Dependencies
 

@@ -39,22 +39,43 @@ jobs:
       - name: Install application and runtime dependencies
         run: cmake --install build --prefix "$PWD/build/install" --config Release
 
-      - name: Test the installed application
+      - name: Create portable ZIP
+        run: Compress-Archive -Path build/install/* -DestinationPath build/gpscan_viewer-windows.zip
+
+      - name: Create Windows installer
+        run: cpack --config build/CPackConfig.cmake -C Release -B build
+
+      - name: Test the Windows distributions
         run: |
-          if (!(Test-Path build/install/bin/vcruntime140_1.dll)) {
-            throw "The Windows ZIP is missing the MSVC runtime"
+          $installerDirectory = Join-Path $PWD 'build/installer test'
+          $setup = Start-Process -FilePath "$PWD/build/gpscan_viewer-windows-setup.exe" `
+            -ArgumentList '/S', "/D=$installerDirectory" -Wait -PassThru
+          if ($setup.ExitCode -ne 0) {
+            throw "The Windows installer exited with code $($setup.ExitCode)"
           }
           $cmake = (Get-Command cmake).Source
           $env:Path = "$env:SystemRoot\System32;$env:SystemRoot"
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
-          & $cmake "-DVIEWER=$PWD/build/install/bin/gpscan_viewer.exe" -DPLATFORM=windows -P tests/TestCli.cmake
+          foreach ($distribution in "$PWD/build/install", $installerDirectory) {
+            if (!(Test-Path "$distribution/bin/vcruntime140_1.dll")) {
+              throw "Missing MSVC runtime in $distribution"
+            }
+            & $cmake "-DVIEWER=$distribution/bin/gpscan_viewer.exe" -DPLATFORM=windows -P tests/TestCli.cmake
+            if ($LASTEXITCODE -ne 0) {
+              throw "Application smoke test failed in $distribution"
+            }
+          }
 
-      - name: Create distribution
-        run: Compress-Archive -Path build/install/* -DestinationPath build/gpscan_viewer-windows.zip
-
-      - name: Upload Windows artifact
+      - name: Upload portable ZIP
         uses: actions/upload-artifact@v7
         with:
           name: windows-zip
           path: build/gpscan_viewer-windows.zip
+          if-no-files-found: error
+
+      - name: Upload Windows installer
+        uses: actions/upload-artifact@v7
+        with:
+          name: windows-installer
+          path: build/gpscan_viewer-windows-setup.exe
           if-no-files-found: error

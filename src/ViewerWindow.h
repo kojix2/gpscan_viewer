@@ -6,8 +6,11 @@
 #include "TreeModel.h"
 
 class CanvasWidget;
-class QToolBar;
 class QComboBox;
+class QDragEnterEvent;
+class QDropEvent;
+class QStackedWidget;
+class QToolBar;
 
 class ViewerWindow : public QMainWindow {
   Q_OBJECT
@@ -15,6 +18,10 @@ class ViewerWindow : public QMainWindow {
 public:
   explicit ViewerWindow(QWidget *parent = nullptr);
   bool openFilePath(const QString &path);
+
+protected:
+  void dragEnterEvent(QDragEnterEvent *event) override;
+  void dropEvent(QDropEvent *event) override;
 
 private slots:
   void openFile();
@@ -29,6 +36,7 @@ private:
   void showError(const QString &message);
   bool loadModelFromPath(const QString &path, const QString &failMessage);
 
+  QStackedWidget *pages = nullptr;
   CanvasWidget *canvas = nullptr;
   QToolBar *toolBar = nullptr;
   QComboBox *colorMappingCombo = nullptr;

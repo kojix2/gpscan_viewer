@@ -1,7 +1,11 @@
 #include <QApplication>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
+#include <QLabel>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QMouseEvent>
 #include <QPixmap>
 #include <QPushButton>
@@ -10,6 +14,8 @@
 #include <QTemporaryDir>
 #include <QTimer>
 #include <QToolTip>
+#include <QUrl>
+#include <QWindow>
 
 #include <iostream>
 
@@ -153,18 +159,52 @@ bool testViewerWindow() {
   window.show();
   QApplication::processEvents();
   auto *canvas = window.findChild<CanvasWidget *>();
-  const QString scan = dir.filePath(QStringLiteral("Linux scan \u65E5.xml"));
+  bool hasDropHint = false;
+  for (const auto *label : window.findChildren<QLabel *>()) {
+    if (label->isVisible() && label->text().contains(".gpscan")) {
+      hasDropHint = true;
+    }
+  }
+  bool ok = expect(canvas && !canvas->isVisible() && hasDropHint,
+                   "show file drop instructions at startup");
+  if (!canvas) {
+    return false;
+  }
+  ok &= saveScreenshot(window, "startup");
+
+  const QString scan = dir.filePath(QStringLiteral("Linux scan \u65E5.XML"));
   const QByteArray header =
       "<GrandPerspectiveScanDump><ScanInfo><Folder name=\"scan\">";
   const QByteArray trailer = "</Folder></ScanInfo></GrandPerspectiveScanDump>";
   if (!expect(writeFile(scan, header + "<File name=\"old.txt\" size=\"42\"/>" +
-                                 trailer) && window.openFilePath(scan),
-              "open a scan in the main window")) {
+                                 trailer), "create a scan to drop")) {
     return false;
   }
+  const QPoint dropPosition = window.centralWidget()->geometry().center();
+  QMimeData mime;
+  mime.setUrls({QUrl("https://example.com/scan.xml")});
+  QDragEnterEvent remoteDrag(dropPosition, Qt::CopyAction, &mime,
+                             Qt::LeftButton, Qt::NoModifier);
+  QApplication::sendEvent(window.windowHandle(), &remoteDrag);
+  ok &= expect(!remoteDrag.isAccepted(), "reject a remote scan URL");
+  QDragLeaveEvent leave;
+  QApplication::sendEvent(window.windowHandle(), &leave);
+
+  mime.setUrls({QUrl::fromLocalFile(scan)});
+  const auto actions = Qt::CopyAction | Qt::MoveAction;
+  QDragEnterEvent localDrag(dropPosition, actions, &mime, Qt::LeftButton,
+                            Qt::NoModifier);
+  QApplication::sendEvent(window.windowHandle(), &localDrag);
+  ok &= expect(localDrag.isAccepted(), "accept a local scan file drag");
+  QDropEvent drop(dropPosition, actions, &mime, Qt::LeftButton, Qt::NoModifier);
+  QApplication::sendEvent(window.windowHandle(), &drop);
+  QApplication::processEvents();
+  ok &= expect(drop.isAccepted() && drop.dropAction() == Qt::CopyAction &&
+                   canvas->isVisible() && QFile::exists(scan),
+               "open a dropped scan without moving it");
   click(*canvas, canvas->rect().center());
-  bool ok = expect(window.statusBar()->currentMessage() == "scan/old.txt | 42 B",
-                   "show selected path and size in the status bar");
+  ok &= expect(window.statusBar()->currentMessage() == "scan/old.txt | 42 B",
+               "show selected path and size in the status bar");
   ok &= saveScreenshot(window, "selected-scan");
 
   ok &= expect(writeFile(scan, "<bad>"), "write a malformed scan to reload");

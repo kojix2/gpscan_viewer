@@ -6,6 +6,8 @@
 #include <QComboBox>
 #include <QCoreApplication>
 #include <QDir>
+#include <QDragEnterEvent>
+#include <QDropEvent>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -14,19 +16,51 @@
 #include <QMenu>
 #include <QMenuBar>
 #include <QMessageBox>
+#include <QMimeData>
 #include <QSettings>
+#include <QStackedWidget>
 #include <QStatusBar>
+#include <QTimer>
 #include <QToolBar>
+#include <QUrl>
 
 #include "CanvasWidget.h"
 #include "Palette.h"
 #include "TreeReader.h"
 #include "Utils.h"
 
+namespace {
+
+QString droppedScanPath(const QDropEvent &event) {
+  const auto urls = event.mimeData()->urls();
+  if (!event.possibleActions().testFlag(Qt::CopyAction) ||
+      urls.size() != 1 || !urls.first().isLocalFile()) {
+    return {};
+  }
+
+  const QFileInfo file(urls.first().toLocalFile());
+  const QString suffix = file.suffix().toLower();
+  if ((suffix == QStringLiteral("gpscan") || suffix == QStringLiteral("xml")) &&
+      file.isFile()) {
+    return file.absoluteFilePath();
+  }
+  return {};
+}
+
+} // namespace
+
 ViewerWindow::ViewerWindow(QWidget *parent)
-    : QMainWindow(parent), canvas(new CanvasWidget(this)) {
+    : QMainWindow(parent), pages(new QStackedWidget(this)),
+      canvas(new CanvasWidget(pages)) {
   setWindowTitle("gpscan_viewer");
-  setCentralWidget(canvas);
+  setAcceptDrops(true);
+  setCentralWidget(pages);
+
+  auto *dropHint = new QLabel(tr("Drop a .gpscan or .xml file here"), pages);
+  dropHint->setAlignment(Qt::AlignCenter);
+  dropHint->setWordWrap(true);
+  pages->addWidget(dropHint);
+  pages->addWidget(canvas);
 
   // Create toolbar
   toolBar = addToolBar(tr("Main Toolbar"));
@@ -114,8 +148,24 @@ ViewerWindow::ViewerWindow(QWidget *parent)
           &ViewerWindow::changeColorMapping);
 
   canvas->setPaletteName(initialPalette);
+}
 
-  statusBar()->showMessage(tr("Ready"));
+void ViewerWindow::dragEnterEvent(QDragEnterEvent *event) {
+  if (!droppedScanPath(*event).isEmpty()) {
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+  }
+}
+
+void ViewerWindow::dropEvent(QDropEvent *event) {
+  const QString path = droppedScanPath(*event);
+  if (path.isEmpty()) {
+    return;
+  }
+
+  event->setDropAction(Qt::CopyAction);
+  event->accept();
+  QTimer::singleShot(0, this, [this, path] { openFilePath(path); });
 }
 
 void ViewerWindow::openFile() {
@@ -214,6 +264,7 @@ void ViewerWindow::setModel(std::shared_ptr<TreeModel> model,
                             const QString &sourcePath) {
   currentPath = sourcePath;
   canvas->setModel(std::move(model));
+  pages->setCurrentWidget(canvas);
 
   statusBar()->showMessage(tr("Loaded: %1").arg(currentPath));
 }

@@ -75,6 +75,7 @@ jobs:
             linux-deb/gpscan-viewer_*.deb
             linux-rpm/gpscan_viewer-*.rpm
             windows-zip/gpscan_viewer-windows.zip
+            windows-installer/gpscan_viewer-windows-setup.exe
           draft: false
           prerelease: false
           generate_release_notes: true
