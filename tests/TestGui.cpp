@@ -1,14 +1,19 @@
+#include <QAction>
 #include <QApplication>
 #include <QDir>
 #include <QDragEnterEvent>
 #include <QDropEvent>
+#include <QEventLoop>
 #include <QFile>
+#include <QFileDialog>
 #include <QLabel>
+#include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
 #include <QMouseEvent>
 #include <QPalette>
 #include <QPixmap>
+#include <QProgressDialog>
 #include <QPushButton>
 #include <QSettings>
 #include <QStatusBar>
@@ -354,13 +359,119 @@ bool testViewerWindow() {
   return ok;
 }
 
+bool testFolderScan(const QString &scannerDir) {
+  QTemporaryDir dir;
+  const QString folder = dir.filePath(QStringLiteral("-scan \u65E5 & data"));
+  if (!expect(dir.isValid() && QDir().mkpath(folder) &&
+                  writeFile(QDir(folder).filePath("first.txt"), "fixture"),
+              "create a folder to scan")) {
+    return false;
+  }
+
+  qputenv("PATH", QFile::encodeName(scannerDir + QDir::listSeparator()) +
+                      qgetenv("PATH"));
+  ViewerWindow window;
+  window.resize(640, 420);
+  window.show();
+  auto *canvas = window.findChild<CanvasWidget *>();
+  QAction *scanAction = nullptr;
+  for (auto *action : window.menuBar()->findChildren<QAction *>()) {
+    if (action->text() == "Scan &Folder...") {
+      scanAction = action;
+      break;
+    }
+  }
+  if (!expect(canvas && scanAction, "offer Scan Folder in the menu")) {
+    return false;
+  }
+
+  bool ok = true;
+  QTimer::singleShot(0, &window, [&] {
+    auto *picker =
+        qobject_cast<QFileDialog *>(QApplication::activeModalWidget());
+    ok &= expect(picker && picker->fileMode() == QFileDialog::Directory,
+                 "open a folder picker from the menu");
+    if (picker) {
+      picker->setDirectory(folder);
+      QMetaObject::invokeMethod(picker, "accept");
+    }
+  });
+  scanAction->trigger();
+
+  auto waitForResult = [&](const QString &status, bool expectError = false) {
+    QEventLoop loop;
+    QTimer poll;
+    bool sawExpectedError = false;
+    bool sawDialog = false;
+    QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
+      if (auto *box =
+              qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
+        sawDialog = true;
+        sawExpectedError =
+            box->textFormat() == Qt::PlainText && box->text().contains(folder);
+        box->accept();
+      }
+      if (sawDialog || window.statusBar()->currentMessage() == status) {
+        loop.quit();
+      }
+    });
+    poll.start(10);
+    QTimer::singleShot(5000, &loop, &QEventLoop::quit);
+    loop.exec();
+    return expectError
+               ? sawExpectedError
+               : !sawDialog && window.statusBar()->currentMessage() == status;
+  };
+
+  const QString scanned = QStringLiteral("Scanned: %1").arg(folder);
+  ok &= expect(waitForResult(scanned) && canvas->isVisible(),
+               "display the result from gpscan");
+  const QPoint center = canvas->rect().center();
+  moveMouse(*canvas, center);
+  ok &= expect(window.statusBar()->currentMessage().contains("/first.txt | "),
+               "show the name of the scanned file");
+
+  QMetaObject::invokeMethod(&window, "reloadFile");
+  auto *progress = window.findChild<QProgressDialog *>();
+  auto *cancel = progress ? progress->findChild<QPushButton *>() : nullptr;
+  if (!expect(cancel, "offer cancellation while scanning")) {
+    return false;
+  }
+  cancel->click();
+  ok &= expect(waitForResult("Scan canceled") && canvas->isVisible(),
+               "keep displaying the scan when a rescan is canceled");
+
+  ok &= expect(QFile::rename(QDir(folder).filePath("first.txt"),
+                             QDir(folder).filePath("second.txt")),
+               "rename the scanned file");
+  QMetaObject::invokeMethod(&window, "reloadFile");
+  ok &= expect(waitForResult(scanned), "reload by scanning the folder again");
+  moveMouse(*canvas, center);
+  const QString selection = window.statusBar()->currentMessage();
+  ok &= expect(selection.contains("/second.txt | "),
+               "display the updated folder contents");
+
+  ok &= expect(QDir(folder).removeRecursively(), "remove the test folder");
+  QMetaObject::invokeMethod(&window, "reloadFile");
+  ok &=
+      expect(waitForResult({}, true) &&
+                 window.statusBar()->currentMessage() == selection,
+             "report a scanner failure and keep displaying the last good scan");
+  return ok;
+}
+
 } // namespace
 
 int main(int argc, char **argv) {
+  QApplication::setAttribute(Qt::AA_DontUseNativeDialogs);
   QApplication app(argc, argv);
   bool ok = testPixelSelection();
   ok &= testSelectionOutline();
   ok &= testDeepTree();
   ok &= testViewerWindow();
+  const QString scannerDir = app.arguments().value(1);
+  if (!scannerDir.isEmpty()) {
+    ok &= testFolderScan(scannerDir);
+  }
   return ok ? 0 : 1;
 }

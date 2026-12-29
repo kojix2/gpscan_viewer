@@ -80,6 +80,10 @@ cmake --build build
 
 On macOS, use `open build/gpscan_viewer.app`.
 
+For **File → Scan Folder…**, the viewer looks for `gpscan` (or `gpscan.exe` on
+Windows) next to its executable, then on `PATH`. You can install it with
+`cargo install --locked gpscan --version 0.1.8` for development builds.
+
 ## Test
 
 ```bash
@@ -90,8 +94,24 @@ ctest --test-dir build
 
 ## Package (DEB/RPM)
 
+To bundle `gpscan`, configure with `-DGPSCAN_BUNDLE_DIR=/path/to/scanner`
+pointing to a directory with the target platform's `gpscan` executable and its
+upstream `LICENSE` file. This also applies to Windows ZIP and installer builds.
+
+For the Linux packages and Flatpak, the release workflow uses a static musl
+build. To prepare the same files locally with Rust installed, run:
+
 ```bash
-cmake -S . -B build
+git clone --depth 1 --branch v0.1.8 https://github.com/kojix2/gpscan.git build/gpscan-source
+gpscan_target="$(uname -m)-unknown-linux-musl"
+rustup target add "$gpscan_target"
+cargo build --locked --release --manifest-path build/gpscan-source/Cargo.toml --target "$gpscan_target"
+install -Dm755 "build/gpscan-source/target/$gpscan_target/release/gpscan" build/gpscan-bundle/gpscan
+install -m644 build/gpscan-source/LICENSE build/gpscan-bundle/LICENSE
+```
+
+```bash
+cmake -S . -B build -DGPSCAN_BUNDLE_DIR="$PWD/build/gpscan-bundle"
 cmake --build build
 cpack --config build/CPackConfig.cmake -B build
 ```
@@ -119,13 +139,14 @@ flatpak install --user ./gpscan_viewer-linux-x86_64.flatpak
 flatpak run io.github.kojix2.gpscan_viewer
 ```
 
-The bundle uses Flathub for its KDE runtime. The viewer can open saved scans
-through its file picker without broad filesystem access. Open, Reveal and
+The bundle uses Flathub for its KDE runtime. The desktop portal grants access
+to files or folders selected with the file picker. Open, Reveal and
 Delete on entries inside a scan are disabled in the Flatpak; Copy Path still
 works.
 
-To build the bundle on Linux, install `flatpak` and `flatpak-builder`, then run
-from the repository root:
+To build the bundle on Linux, prepare `build/gpscan-bundle` using the commands
+above and install `flatpak` and `flatpak-builder`. Then run from the repository
+root:
 
 ```bash
 flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo

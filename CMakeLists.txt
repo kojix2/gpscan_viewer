@@ -56,6 +56,22 @@ install(TARGETS gpscan_viewer
   RUNTIME DESTINATION ${CMAKE_INSTALL_BINDIR}
 )
 
+set(GPSCAN_BUNDLE_DIR "" CACHE PATH "Directory containing gpscan and its LICENSE")
+if(GPSCAN_BUNDLE_DIR)
+  set(gpscan_binary "${GPSCAN_BUNDLE_DIR}/gpscan${CMAKE_EXECUTABLE_SUFFIX}")
+  set(gpscan_license "${GPSCAN_BUNDLE_DIR}/LICENSE")
+  if(NOT EXISTS "${gpscan_binary}" OR NOT EXISTS "${gpscan_license}")
+    message(FATAL_ERROR "GPSCAN_BUNDLE_DIR must contain gpscan${CMAKE_EXECUTABLE_SUFFIX} and LICENSE")
+  endif()
+  set(gpscan_install_dir "${CMAKE_INSTALL_BINDIR}")
+  if(APPLE)
+    set(gpscan_install_dir "gpscan_viewer.app/Contents/MacOS")
+  endif()
+  install(PROGRAMS "${gpscan_binary}" DESTINATION "${gpscan_install_dir}")
+  install(FILES "${gpscan_license}" DESTINATION "${CMAKE_INSTALL_DOCDIR}"
+    RENAME gpscan-LICENSE.txt)
+endif()
+
 if((APPLE OR WIN32) AND COMMAND qt_generate_deploy_app_script)
   if(WIN32 AND MSVC)
     set(CMAKE_INSTALL_SYSTEM_RUNTIME_DESTINATION ${CMAKE_INSTALL_BINDIR})
@@ -107,7 +123,8 @@ add_executable(gpscan_viewer_gui_tests
 )
 target_include_directories(gpscan_viewer_gui_tests PRIVATE src)
 target_link_libraries(gpscan_viewer_gui_tests PRIVATE Qt6::Widgets ZLIB::ZLIB)
-add_test(NAME gpscan_viewer_gui_tests COMMAND gpscan_viewer_gui_tests)
+add_test(NAME gpscan_viewer_gui_tests
+  COMMAND gpscan_viewer_gui_tests "${GPSCAN_BUNDLE_DIR}")
 set_tests_properties(gpscan_viewer_gui_tests PROPERTIES
   ENVIRONMENT "QT_QPA_PLATFORM=offscreen" TIMEOUT 30)
 
@@ -120,7 +137,7 @@ set(CPACK_PACKAGE_VENDOR "gpscan_viewer")
 set(CPACK_PACKAGE_VERSION ${PROJECT_VERSION})
 set(CPACK_PACKAGE_CONTACT "maintainer@example.com")
 set(CPACK_RESOURCE_FILE_LICENSE "${CMAKE_CURRENT_SOURCE_DIR}/COPYING.txt")
-set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Viewer for GrandPerspective-compatible scan XML files")
+set(CPACK_PACKAGE_DESCRIPTION_SUMMARY "Scan folders and view GrandPerspective-compatible scans")
 if(WIN32)
   set(CPACK_GENERATOR "NSIS")
   set(CPACK_PROJECT_CONFIG_FILE "${CMAKE_CURRENT_SOURCE_DIR}/cmake/WindowsInstaller.cmake")

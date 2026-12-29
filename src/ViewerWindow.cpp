@@ -17,9 +17,13 @@
 #include <QMenuBar>
 #include <QMessageBox>
 #include <QMimeData>
+#include <QProcess>
+#include <QProgressDialog>
 #include <QSettings>
 #include <QStackedWidget>
+#include <QStandardPaths>
 #include <QStatusBar>
+#include <QTemporaryDir>
 #include <QTimer>
 #include <QToolBar>
 #include <QUrl>
@@ -45,6 +49,17 @@ QString droppedScanPath(const QDropEvent &event) {
     return file.absoluteFilePath();
   }
   return {};
+}
+
+QString scannerExecutable() {
+#ifdef Q_OS_WIN
+  const QString name = QStringLiteral("gpscan.exe");
+#else
+  const QString name = QStringLiteral("gpscan");
+#endif
+  const QString bundled = QStandardPaths::findExecutable(
+      name, {QCoreApplication::applicationDirPath()});
+  return bundled.isEmpty() ? QStandardPaths::findExecutable(name) : bundled;
 }
 
 } // namespace
@@ -99,6 +114,7 @@ ViewerWindow::ViewerWindow(QWidget *parent)
   // Menus
   auto *fileMenu = menuBar()->addMenu(tr("&File"));
   fileMenu->addAction(openAction);
+  QAction *scanAction = fileMenu->addAction(tr("Scan &Folder..."));
   fileMenu->addAction(reloadAction);
   fileMenu->addSeparator();
   QAction *quitAction = fileMenu->addAction(tr("&Quit"));
@@ -136,6 +152,7 @@ ViewerWindow::ViewerWindow(QWidget *parent)
 
   // Connections
   connect(openAction, &QAction::triggered, this, &ViewerWindow::openFile);
+  connect(scanAction, &QAction::triggered, this, &ViewerWindow::scanFolder);
   connect(reloadAction, &QAction::triggered, this, &ViewerWindow::reloadFile);
   connect(quitAction, &QAction::triggered, this, &ViewerWindow::close);
   connect(aboutAction, &QAction::triggered, this, &ViewerWindow::showAbout);
@@ -148,6 +165,14 @@ ViewerWindow::ViewerWindow(QWidget *parent)
           &ViewerWindow::changeColorMapping);
 
   canvas->setPaletteName(initialPalette);
+}
+
+ViewerWindow::~ViewerWindow() {
+  if (scanProcess) {
+    scanProcess->disconnect(this);
+    scanProcess->kill();
+    scanProcess->waitForFinished();
+  }
 }
 
 void ViewerWindow::dragEnterEvent(QDragEnterEvent *event) {
@@ -185,9 +210,111 @@ bool ViewerWindow::openFilePath(const QString &path) {
   return loadModelFromPath(path, tr("Failed to load file."));
 }
 
+void ViewerWindow::scanFolder() {
+  if (scanProcess) {
+    return;
+  }
+  const QString folder = QFileDialog::getExistingDirectory(
+      this, tr("Scan Folder"), currentIsFolderScan ? currentPath : QString());
+  if (!folder.isEmpty()) {
+    startFolderScan(folder);
+  }
+}
+
+void ViewerWindow::startFolderScan(const QString &folder) {
+  if (scanProcess) {
+    return;
+  }
+  const QString program = scannerExecutable();
+  if (program.isEmpty()) {
+    showError(tr("gpscan was not found. Install gpscan and make sure it is on "
+                 "PATH, or use a package that includes it."));
+    return;
+  }
+
+  const auto outputDir = std::make_shared<QTemporaryDir>(
+      QDir::temp().filePath(QStringLiteral("gpscan-viewer-XXXXXX")));
+  if (!outputDir->isValid()) {
+    showError(tr("Could not create a temporary folder for the scan.\n%1")
+                  .arg(outputDir->errorString()));
+    return;
+  }
+
+  auto *process = scanProcess = new QProcess(this);
+  auto *progress =
+      new QProgressDialog(tr("Scanning folder..."), tr("Cancel"), 0, 0, this);
+  progress->setWindowTitle(tr("Scan Folder"));
+  progress->setWindowModality(Qt::WindowModal);
+  connect(progress, &QProgressDialog::canceled, process, &QProcess::kill);
+
+  const auto diagnostics = std::make_shared<QByteArray>();
+  const auto readDiagnostics = [process, diagnostics] {
+    *diagnostics = (*diagnostics + process->readAllStandardError()).right(4096);
+  };
+  connect(process, &QProcess::readyReadStandardError, this, readDiagnostics);
+
+  const auto finishScan = [this, process, progress] {
+    const bool canceled = progress->wasCanceled();
+    progress->hide();
+    progress->deleteLater();
+    process->deleteLater();
+    scanProcess = nullptr;
+    if (canceled) {
+      statusBar()->showMessage(tr("Scan canceled"), 4000);
+    }
+    return !canceled;
+  };
+  connect(
+      process, &QProcess::errorOccurred, this,
+      [this, process, finishScan](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart && finishScan()) {
+          showError(
+              tr("Could not start gpscan.\n%1").arg(process->errorString()));
+        }
+      },
+      Qt::QueuedConnection);
+
+  const QString outputName = QStringLiteral("scan.gpscan");
+  connect(process, &QProcess::finished, this,
+          [this, finishScan, readDiagnostics, diagnostics, outputDir,
+           outputName, folder](int exitCode, QProcess::ExitStatus status) {
+            if (!finishScan()) {
+              return;
+            }
+            if (status != QProcess::NormalExit || exitCode != 0) {
+              readDiagnostics();
+              QString details = QString::fromUtf8(*diagnostics).trimmed();
+              if (details.isEmpty()) {
+                details = status == QProcess::CrashExit
+                              ? tr("gpscan stopped unexpectedly.")
+                              : tr("gpscan exited with code %1.").arg(exitCode);
+              }
+              showError(
+                  tr("Failed to scan folder %1.\n%2").arg(folder, details));
+              return;
+            }
+            loadModelFromPath(outputDir->filePath(outputName),
+                              tr("Failed to load the scan result."), folder);
+          });
+
+  process->setStandardInputFile(QProcess::nullDevice());
+  process->setStandardOutputFile(QProcess::nullDevice());
+  progress->show();
+  process->start(
+      program, {QStringLiteral("--quiet"), QStringLiteral("--output"),
+                outputDir->filePath(outputName), QStringLiteral("--"), folder});
+}
+
 void ViewerWindow::reloadFile() {
+  if (scanProcess) {
+    return;
+  }
   if (currentPath.isEmpty()) {
     statusBar()->showMessage(tr("No file to reload"));
+    return;
+  }
+  if (currentIsFolderScan) {
+    startFolderScan(currentPath);
     return;
   }
   loadModelFromPath(currentPath, tr("Failed to reload file."));
@@ -263,15 +390,6 @@ void ViewerWindow::changeColorMapping(int index) {
   canvas->setColorMappingMode(mode);
 }
 
-void ViewerWindow::setModel(std::shared_ptr<TreeModel> model,
-                            const QString &sourcePath) {
-  currentPath = sourcePath;
-  canvas->setModel(std::move(model));
-  pages->setCurrentWidget(canvas);
-
-  statusBar()->showMessage(tr("Loaded: %1").arg(currentPath));
-}
-
 void ViewerWindow::updateSelection(TreeNode *node) {
   if (!node) {
     statusBar()->showMessage(tr("No selection"));
@@ -291,7 +409,8 @@ void ViewerWindow::showError(const QString &message) {
 }
 
 bool ViewerWindow::loadModelFromPath(const QString &path,
-                                     const QString &failMessage) {
+                                     const QString &failMessage,
+                                     const QString &scannedFolder) {
   QApplication::setOverrideCursor(Qt::WaitCursor);
 
   QString error;
@@ -304,7 +423,13 @@ bool ViewerWindow::loadModelFromPath(const QString &path,
     return false;
   }
 
-  setModel(model, path);
+  currentIsFolderScan = !scannedFolder.isEmpty();
+  currentPath = currentIsFolderScan ? scannedFolder : path;
+  canvas->setModel(std::move(model));
+  pages->setCurrentWidget(canvas);
+  statusBar()->showMessage(currentIsFolderScan
+                               ? tr("Scanned: %1").arg(currentPath)
+                               : tr("Loaded: %1").arg(currentPath));
   return true;
 }
 

@@ -17,7 +17,7 @@
       "name": "gpscan-viewer",
       "buildsystem": "simple",
       "build-commands": [
-        "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app",
+        "cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/app -DGPSCAN_BUNDLE_DIR=\"$PWD/gpscan-bundle\"",
         "cmake --build build --parallel",
         "ctest --test-dir build --output-on-failure",
         "cmake --install build",
@@ -28,6 +28,11 @@
           "type": "dir",
           "path": ".",
           "skip": [".git", ".flatpak-builder", "build"]
+        },
+        {
+          "type": "dir",
+          "path": "build/gpscan-bundle",
+          "dest": "gpscan-bundle"
         }
       ]
     }

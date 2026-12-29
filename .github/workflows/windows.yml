@@ -16,11 +16,32 @@ jobs:
     name: Build on Windows (${{ inputs.arch }})
     runs-on: ${{ inputs.arch == 'arm64' && 'windows-11-arm' || 'windows-2022' }}
     env:
+      GPSCAN_TARGET: ${{ inputs.arch == 'arm64' && 'aarch64-pc-windows-msvc' || 'x86_64-pc-windows-msvc' }}
       WINDOWS_SUFFIX: ${{ inputs.arch == 'arm64' && '-arm64' || '' }}
       VCPKG_TARGET_TRIPLET: ${{ format('{0}-windows-static-md', inputs.arch) }}
 
     steps:
       - uses: actions/checkout@v7
+
+      - name: Check out gpscan 0.1.8
+        uses: actions/checkout@v7
+        with:
+          repository: kojix2/gpscan
+          ref: 53d6f73405ca7be980253a6e1a7315cfea647d4d
+          path: build/gpscan-source
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ env.GPSCAN_TARGET }}
+
+      - name: Build gpscan
+        run: |
+          cargo build --locked --release --manifest-path build/gpscan-source/Cargo.toml --target "$env:GPSCAN_TARGET"
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          New-Item -ItemType Directory -Path build/gpscan-bundle -Force
+          Copy-Item "build/gpscan-source/target/$env:GPSCAN_TARGET/release/gpscan.exe" build/gpscan-bundle/
+          Copy-Item build/gpscan-source/LICENSE build/gpscan-bundle/
 
       - name: Install Qt
         uses: jurplel/install-qt-action@v4
@@ -38,6 +59,7 @@ jobs:
           VS_PLATFORM: ${{ inputs.arch == 'arm64' && 'ARM64' || 'x64' }}
         run: |
           cmake -S . -B build -G "$env:VS_GENERATOR" -A "$env:VS_PLATFORM" `
+            "-DGPSCAN_BUNDLE_DIR=$PWD/build/gpscan-bundle" `
             "-DCMAKE_PREFIX_PATH=$env:QT_ROOT_DIR" `
             "-DCMAKE_TOOLCHAIN_FILE=$env:VCPKG_INSTALLATION_ROOT/scripts/buildsystems/vcpkg.cmake" `
             "-DVCPKG_TARGET_TRIPLET=$env:VCPKG_TARGET_TRIPLET"
@@ -87,16 +109,25 @@ jobs:
           Remove-Item Env:QT_PLUGIN_PATH,Env:QT_QPA_PLATFORM_PLUGIN_PATH -ErrorAction SilentlyContinue
           $expectedMachine = if ($env:WINDOWS_SUFFIX) { 0xAA64 } else { 0x8664 }
           $runtimeDll = if ($env:WINDOWS_SUFFIX) { 'vcruntime140.dll' } else { 'vcruntime140_1.dll' }
-          foreach ($distribution in "$PWD/build/install", $installerDirectory) {
+          $portableDirectory = Join-Path $PWD 'build/portable test'
+          Expand-Archive "build/gpscan_viewer-windows$env:WINDOWS_SUFFIX.zip" $portableDirectory
+          foreach ($distribution in $portableDirectory, $installerDirectory) {
             if (!(Test-Path "$distribution/bin/$runtimeDll")) {
               throw "Missing $runtimeDll in $distribution"
             }
             $viewer = "$distribution/bin/gpscan_viewer.exe"
-            # Check the PE Machine field, since Windows on Arm can also run x64 executables.
-            $image = [IO.File]::ReadAllBytes($viewer)
-            $peOffset = [BitConverter]::ToInt32($image, 0x3c)
-            if ([BitConverter]::ToUInt16($image, $peOffset + 4) -ne $expectedMachine) {
-              throw "Unexpected executable architecture in $distribution"
+            $scanner = "$distribution/bin/gpscan.exe"
+            foreach ($executable in $viewer, $scanner) {
+              # Windows on Arm can also run x64 programs, so check the PE Machine field.
+              $image = [IO.File]::ReadAllBytes($executable)
+              $peOffset = [BitConverter]::ToInt32($image, 0x3c)
+              if ([BitConverter]::ToUInt16($image, $peOffset + 4) -ne $expectedMachine) {
+                throw "Unexpected executable architecture for $executable"
+              }
+            }
+            & $scanner --version
+            if ($LASTEXITCODE -ne 0) {
+              throw "Bundled scanner smoke test failed in $distribution"
             }
             & $cmake "-DVIEWER=$viewer" -DPLATFORM=windows -P tests/TestCli.cmake
             if ($LASTEXITCODE -ne 0) {

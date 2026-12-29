@@ -27,13 +27,33 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      - name: Check out gpscan 0.1.8
+        uses: actions/checkout@v7
+        with:
+          repository: kojix2/gpscan
+          ref: 53d6f73405ca7be980253a6e1a7315cfea647d4d
+          path: build/gpscan-source
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.rpm-arch }}-unknown-linux-musl
+
       - name: Install dependencies
         run: |
           sudo apt update
-          sudo apt install -y cmake g++ qt6-base-dev zlib1g-dev dpkg-dev rpm
+          sudo apt install -y cmake g++ qt6-base-dev zlib1g-dev dpkg-dev rpm musl-tools
+
+      - name: Build gpscan
+        env:
+          GPSCAN_TARGET: ${{ matrix.rpm-arch }}-unknown-linux-musl
+        run: |
+          cargo build --locked --release --manifest-path build/gpscan-source/Cargo.toml --target "$GPSCAN_TARGET"
+          install -Dm755 "build/gpscan-source/target/$GPSCAN_TARGET/release/gpscan" build/gpscan-bundle/gpscan
+          install -m644 build/gpscan-source/LICENSE build/gpscan-bundle/LICENSE
 
       - name: Configure CMake
-        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DGPSCAN_BUNDLE_DIR="$PWD/build/gpscan-bundle"
 
       - name: Build
         run: cmake --build build
@@ -44,10 +64,21 @@ jobs:
       - name: Create packages
         run: cpack --config build/CPackConfig.cmake -B build
 
-      - name: Verify package architectures
+      - name: Verify package architectures and bundled scanner
         run: |
           test "$(dpkg-deb --field build/gpscan-viewer_*.deb Architecture)" = '${{ matrix.arch }}'
           test "$(rpm -qp --queryformat '%{ARCH}' build/gpscan_viewer-*.rpm)" = '${{ matrix.rpm-arch }}'
+          dpkg-deb --fsys-tarfile build/gpscan-viewer_*.deb | tar -tf - > build/deb-files.txt
+          rpm -qpl build/gpscan_viewer-*.rpm > build/rpm-files.txt
+          grep -Fx './usr/bin/gpscan' build/deb-files.txt
+          grep -Fx '/usr/bin/gpscan' build/rpm-files.txt
+
+      - name: Upload gpscan for Flatpak
+        uses: actions/upload-artifact@v7
+        with:
+          name: gpscan-bundle-${{ matrix.rpm-arch }}
+          path: build/gpscan-bundle/
+          if-no-files-found: error
 
       - name: Upload DEB artifact
         uses: actions/upload-artifact@v7
@@ -65,6 +96,7 @@ jobs:
 
   build-flatpak:
     name: Package Flatpak (${{ matrix.arch }})
+    needs: build-linux
     runs-on: ${{ matrix.runner }}
     strategy:
       fail-fast: false
@@ -80,6 +112,14 @@ jobs:
 
     steps:
       - uses: actions/checkout@v7
+
+      - uses: actions/download-artifact@v8
+        with:
+          name: gpscan-bundle-${{ matrix.arch }}
+          path: build/gpscan-bundle
+
+      - name: Make gpscan executable
+        run: chmod +x build/gpscan-bundle/gpscan
 
       - name: Install Flatpak tools
         run: |
@@ -102,6 +142,7 @@ jobs:
           dbus-run-session -- bash -e -c '
             flatpak install --user --noninteractive "$BUNDLE"
             flatpak run "$APP_ID" --version
+            flatpak run --command=/app/bin/gpscan "$APP_ID" --version
           '
 
       - name: Upload Flatpak bundle

@@ -5,7 +5,8 @@
 
 A viewer for GrandPerspective-compatible scans on Linux and Windows.
 On macOS, I recommend the original [GrandPerspective](https://grandperspectiv.sourceforge.net/).
-Works with XML produced by [gpscan](https://github.com/kojix2/gpscan)
+Scans folders with [gpscan](https://github.com/kojix2/gpscan) and opens saved
+GrandPerspective-compatible scans.
 
 | Ubuntu | Windows |
 | --- | --- |
@@ -14,8 +15,14 @@ Works with XML produced by [gpscan](https://github.com/kojix2/gpscan)
 ## Installation
 
 Download a prebuilt package from [GitHub Releases](https://github.com/kojix2/gpscan_viewer/releases).
+Release packages include `gpscan`.
 
 To build from source, see [BUILD.md](BUILD.md).
+
+## Scan a folder
+
+Choose **File → Scan Folder…**, then select a folder. The viewer shows the
+treemap when scanning finishes. Use **Reload** to scan the same folder again.
 
 ## License
 
