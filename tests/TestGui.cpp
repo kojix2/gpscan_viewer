@@ -6,6 +6,7 @@
 #include <QEventLoop>
 #include <QFile>
 #include <QFileDialog>
+#include <QFileInfo>
 #include <QLabel>
 #include <QMenuBar>
 #include <QMessageBox>
@@ -398,29 +399,34 @@ bool testFolderScan(const QString &scannerDir) {
   });
   scanAction->trigger();
 
-  auto waitForResult = [&](const QString &status, bool expectError = false) {
+  auto waitForResult = [&](const QString &status,
+                           QMessageBox::Icon expectedIcon = QMessageBox::NoIcon,
+                           const QString &expectedDetail = {}) {
     QEventLoop loop;
     QTimer poll;
-    bool sawExpectedError = false;
+    bool sawExpectedDialog = false;
     bool sawDialog = false;
     QObject::connect(&poll, &QTimer::timeout, &loop, [&] {
       if (auto *box =
               qobject_cast<QMessageBox *>(QApplication::activeModalWidget())) {
         sawDialog = true;
-        sawExpectedError =
-            box->textFormat() == Qt::PlainText && box->text().contains(folder);
+        sawExpectedDialog = box->icon() == expectedIcon &&
+                            box->textFormat() == Qt::PlainText &&
+                            box->text().contains(folder) &&
+                            box->detailedText().contains(expectedDetail);
         box->accept();
       }
-      if (sawDialog || window.statusBar()->currentMessage() == status) {
+      if (sawDialog || (expectedIcon == QMessageBox::NoIcon &&
+                        window.statusBar()->currentMessage() == status)) {
         loop.quit();
       }
     });
     poll.start(10);
     QTimer::singleShot(5000, &loop, &QEventLoop::quit);
     loop.exec();
-    return expectError
-               ? sawExpectedError
-               : !sawDialog && window.statusBar()->currentMessage() == status;
+    return expectedIcon == QMessageBox::NoIcon
+               ? !sawDialog && window.statusBar()->currentMessage() == status
+               : sawExpectedDialog;
   };
 
   const QString scanned = QStringLiteral("Scanned: %1").arg(folder);
@@ -431,8 +437,27 @@ bool testFolderScan(const QString &scannerDir) {
   ok &= expect(window.statusBar()->currentMessage().contains("/first.txt | "),
                "show the name of the scanned file");
 
+#ifdef Q_OS_UNIX
+  const QString unreadable = QDir(folder).filePath("unreadable");
+  if (!expect(QDir().mkdir(unreadable) && QFile::setPermissions(unreadable, {}),
+              "create a folder without read permission")) {
+    return false;
+  }
+  if (!QFileInfo(unreadable).isReadable()) {
+    QMetaObject::invokeMethod(&window, "reloadFile");
+    ok &= expect(waitForResult(scanned, QMessageBox::Warning, "unreadable") &&
+                     window.statusBar()->currentMessage() == scanned,
+                 "warn about skipped entries and show the partial result");
+  }
+  const auto ownerAccess = QFile::ReadOwner | QFile::WriteOwner | QFile::ExeOwner;
+  ok &= expect(QFile::setPermissions(unreadable, ownerAccess) &&
+                   QDir().rmdir(unreadable),
+               "remove the unreadable test folder");
+#endif
+
   QMetaObject::invokeMethod(&window, "reloadFile");
-  auto *progress = window.findChild<QProgressDialog *>();
+  auto *progress =
+      qobject_cast<QProgressDialog *>(QApplication::activeModalWidget());
   auto *cancel = progress ? progress->findChild<QPushButton *>() : nullptr;
   if (!expect(cancel, "offer cancellation while scanning")) {
     return false;
@@ -454,7 +479,7 @@ bool testFolderScan(const QString &scannerDir) {
   ok &= expect(QDir(folder).removeRecursively(), "remove the test folder");
   QMetaObject::invokeMethod(&window, "reloadFile");
   ok &=
-      expect(waitForResult({}, true) &&
+      expect(waitForResult({}, QMessageBox::Critical) &&
                  window.statusBar()->currentMessage() == selection,
              "report a scanner failure and keep displaying the last good scan");
   return ok;

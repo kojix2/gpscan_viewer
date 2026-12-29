@@ -23,6 +23,8 @@ To build from source, see [BUILD.md](BUILD.md).
 
 Choose **File → Scan Folder…**, then select a folder. The viewer shows the
 treemap when scanning finishes. Use **Reload** to scan the same folder again.
+If `gpscan` reports skipped entries, the viewer shows the available results
+and a warning with details.
 
 ## License
 

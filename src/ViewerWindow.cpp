@@ -71,7 +71,9 @@ ViewerWindow::ViewerWindow(QWidget *parent)
   setAcceptDrops(true);
   setCentralWidget(pages);
 
-  auto *dropHint = new QLabel(tr("Drop a .gpscan or .xml file here"), pages);
+  auto *dropHint = new QLabel(tr("Drop a .gpscan or .xml file here, or choose "
+                                 "Scan Folder from the File menu."),
+                              pages);
   dropHint->setAlignment(Qt::AlignCenter);
   dropHint->setWordWrap(true);
   pages->addWidget(dropHint);
@@ -93,7 +95,7 @@ ViewerWindow::ViewerWindow(QWidget *parent)
   QAction *reloadAction = new QAction(
       style()->standardIcon(QStyle::SP_BrowserReload), tr("Reload"), this);
   reloadAction->setShortcut(QKeySequence::Refresh);
-  reloadAction->setToolTip(tr("Reload current file"));
+  reloadAction->setToolTip(tr("Reload the file or rescan the folder"));
   toolBar->addAction(reloadAction);
 
   toolBar->addSeparator();
@@ -281,9 +283,9 @@ void ViewerWindow::startFolderScan(const QString &folder) {
             if (!finishScan()) {
               return;
             }
+            readDiagnostics();
+            QString details = QString::fromUtf8(*diagnostics).trimmed();
             if (status != QProcess::NormalExit || exitCode != 0) {
-              readDiagnostics();
-              QString details = QString::fromUtf8(*diagnostics).trimmed();
               if (details.isEmpty()) {
                 details = status == QProcess::CrashExit
                               ? tr("gpscan stopped unexpectedly.")
@@ -293,8 +295,18 @@ void ViewerWindow::startFolderScan(const QString &folder) {
                   tr("Failed to scan folder %1.\n%2").arg(folder, details));
               return;
             }
-            loadModelFromPath(outputDir->filePath(outputName),
-                              tr("Failed to load the scan result."), folder);
+            if (loadModelFromPath(outputDir->filePath(outputName),
+                                  tr("Failed to load the scan result."),
+                                  folder) &&
+                !details.isEmpty()) {
+              QMessageBox warning(
+                  QMessageBox::Warning, tr("Scan Completed with Warnings"),
+                  tr("Some entries in %1 may have been skipped.").arg(folder),
+                  QMessageBox::Ok, this);
+              warning.setTextFormat(Qt::PlainText);
+              warning.setDetailedText(details);
+              warning.exec();
+            }
           });
 
   process->setStandardInputFile(QProcess::nullDevice());
